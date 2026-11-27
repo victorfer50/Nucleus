@@ -1,16 +1,37 @@
 // Rédaction des réponses : une à la fois par conversation, en continu, interruptible.
 // Le texte arrive par petits paquets (événements IPC regroupés) ; le résultat final est enregistré en base.
-import type { AiEvent, Message } from '../../shared/types';
+import type { AiEvent, Message, ReplyStart } from '../../shared/types';
 import type { Db } from '../db/connection';
 import {
   completeReply,
-  deleteEmptyFailedTail,
+  currentLeafId,
+  discardEmptyFailure,
+  findMessageRow,
   insertMessage,
+  listMessageRows,
   type ReplyCompletion,
 } from '../db/repositories/messages';
-import { ConversationError } from '../domain/conversations';
-import { buildReplyContext, hasThinking, stripThinking, type ReplyContext } from './context';
+import { ConversationError, MESSAGE_PAGE_SIZE } from '../domain/conversations';
+import { NotFoundError } from '../domain/projects';
+import { buildReplyContext, hasThinking, replySetup, stripThinking, type ReplyContext } from './context';
 import { ProviderError, type ChatProvider, type ChatResult } from './provider';
+
+/** Ce qui est demandé : répondre au fil affiché, recommencer une réponse, ou modifier un message. */
+type Launch =
+  | { kind: 'reply'; conversationId: string }
+  | { kind: 'regenerate'; messageId: string }
+  | { kind: 'edit'; messageId: string; text: string };
+
+/** Où insérer la nouvelle réponse. Pour une modification, le message modifié n'existe pas encore. */
+interface Plan {
+  conversationId: string;
+  /** Message de l'utilisateur auquel répondre (absent pour une modification). */
+  replyTo: string | null;
+  /** Réponse en échec à remplacer : supprimée si elle est restée vide, gardée comme version sinon. */
+  replaces: string | null;
+  /** Modification : nouvelle version du message, placée après le même parent. */
+  edit: { parentId: string | null; text: string } | null;
+}
 
 export interface GenerationDeps {
   db: Db;
@@ -36,21 +57,89 @@ export class GenerationManager {
     return this.active.has(conversationId);
   }
 
-  /** Lance la réponse au dernier message et renvoie le message en cours de rédaction. */
-  async start(conversationId: string): Promise<Message> {
+  /**
+   * Répond au dernier message du fil affiché. S'il s'agit d'une réponse en échec (« Réessayer »),
+   * une nouvelle version la remplace.
+   */
+  start(conversationId: string): Promise<ReplyStart> {
+    return this.launch({ kind: 'reply', conversationId });
+  }
+
+  /** Recommence une réponse : la nouvelle devient une autre version, l'ancienne reste consultable. */
+  regenerate(messageId: string): Promise<ReplyStart> {
+    return this.launch({ kind: 'regenerate', messageId });
+  }
+
+  /** Modifie un message de l'utilisateur (nouvelle version), puis lance la réponse qui le suit. */
+  edit(messageId: string, text: string): Promise<ReplyStart> {
+    return this.launch({ kind: 'edit', messageId, text });
+  }
+
+  private plan(launch: Launch): Plan {
     const { db } = this.deps;
-    // Vérifications lisibles d'abord (agent en pause, rien à répondre…), puis le fournisseur (clé).
-    buildReplyContext(db, conversationId);
+    if (launch.kind === 'reply') {
+      const leafId = currentLeafId(db, launch.conversationId);
+      const leaf = leafId ? findMessageRow(db, leafId) : undefined;
+      const retry = leaf?.role === 'assistant' && leaf.status === 'error';
+      return {
+        conversationId: launch.conversationId,
+        replyTo: retry ? leaf.parent_id : (leafId ?? null),
+        replaces: retry ? leaf.id : null,
+        edit: null,
+      };
+    }
+    const message = findMessageRow(db, launch.messageId);
+    if (!message) throw new NotFoundError('Ce message n’existe plus.');
+    if (launch.kind === 'regenerate') {
+      if (message.role !== 'assistant')
+        throw new ConversationError('Seule une réponse peut être recommencée.');
+      return {
+        conversationId: message.conversation_id,
+        replyTo: message.parent_id,
+        replaces: message.id,
+        edit: null,
+      };
+    }
+    if (message.role !== 'user') throw new ConversationError('Seuls vos messages peuvent être modifiés.');
+    return {
+      conversationId: message.conversation_id,
+      replyTo: null,
+      replaces: null,
+      edit: { parentId: message.parent_id, text: launch.text },
+    };
+  }
+
+  /** Vérifie, insère (version modifiée, réponse en cours) puis lance la rédaction. */
+  private async launch(launch: Launch): Promise<ReplyStart> {
+    const { db } = this.deps;
+    // Vérifications lisibles d'abord (agent en pause, rien à répondre…), puis le fournisseur (clé) :
+    // rien n'est enregistré si la réponse ne peut pas être lancée.
+    const first = this.plan(launch);
+    if (first.edit) replySetup(db, first.conversationId);
+    else buildReplyContext(db, first.conversationId, first.replyTo ?? undefined);
     const provider = await this.deps.provider();
     // Après l'attente : la suite est synchrone, donc sans course entre deux demandes.
-    if (this.active.has(conversationId)) {
+    if (this.active.has(first.conversationId)) {
       throw new ConversationError('Une réponse est déjà en cours dans cette conversation.');
     }
-    const context = buildReplyContext(db, conversationId);
-    const pending = db.transaction(() => {
-      deleteEmptyFailedTail(db, conversationId);
-      return insertMessage(db, {
-        conversationId,
+    const { pending, context, conversationId } = db.transaction(() => {
+      const plan = this.plan(launch);
+      let replyTo = plan.replyTo;
+      if (plan.edit) {
+        replyTo = insertMessage(db, {
+          conversationId: plan.conversationId,
+          role: 'user',
+          content: plan.edit.text,
+          parentId: plan.edit.parentId,
+        }).id;
+      }
+      if (plan.replaces) discardEmptyFailure(db, plan.replaces);
+      if (!replyTo)
+        throw new ConversationError('Aucun message n’attend de réponse : écrivez d’abord un message.');
+      const context = buildReplyContext(db, plan.conversationId, replyTo);
+      const pending = insertMessage(db, {
+        conversationId: plan.conversationId,
+        parentId: replyTo,
         role: 'assistant',
         content: '',
         agentId: context.agentId,
@@ -58,12 +147,14 @@ export class GenerationManager {
         model: context.request.model,
         status: 'streaming',
       });
+      return { pending, context, conversationId: plan.conversationId };
     })();
+    const thread = listMessageRows(db, conversationId, null, MESSAGE_PAGE_SIZE);
     const controller = new AbortController();
     const entry: Active = { messageId: pending.id, controller, done: Promise.resolve() };
     this.active.set(conversationId, entry);
     entry.done = this.run(pending, context, provider, controller);
-    return pending;
+    return { reply: pending, thread };
   }
 
   /** Arrête la réponse en cours d'une conversation (le texte déjà reçu est conservé). */

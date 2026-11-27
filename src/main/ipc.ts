@@ -1,4 +1,4 @@
-import { ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { clipboard, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
 import type { IpcChannel, IpcContract, IpcResult } from '../shared/api';
 import { AI_ENGINES, type AppInfo, type SpaceData, type Theme } from '../shared/types';
@@ -25,7 +25,9 @@ import {
   sendMessage,
   setConversationArchived,
   setConversationPinned,
+  showMessageVersion,
 } from './domain/conversations';
+import { findMessageRow } from './db/repositories/messages';
 import {
   archiveProject,
   createProject,
@@ -109,6 +111,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   }
 
   handle('app:get-info', z.tuple([]), () => deps.getAppInfo());
+  handle('app:copy-text', z.tuple([z.string().max(1_000_000)]), (text) => clipboard.writeText(text));
 
   handle('settings:get', z.tuple([settingKeySchema]), (key) => deps.settings.get(key));
 
@@ -170,8 +173,19 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     deps.ai.generation.cancel(id);
     return removeConversation(db, id);
   });
-  handle('messages:list', z.tuple([idSchema, z.string().max(32).nullable()]), (id, cursor) =>
+  handle('messages:list', z.tuple([idSchema, idSchema.nullable()]), (id, cursor) =>
     listMessages(db, id, cursor),
+  );
+  handle(
+    'messages:show-version',
+    z.tuple([idSchema, z.union([z.literal(-1), z.literal(1)])]),
+    (id, offset) => {
+      const message = findMessageRow(db, id);
+      if (message && deps.ai.generation.isActive(message.conversation_id)) {
+        throw new Error('Une réponse est en cours : attendez-la ou arrêtez-la avant de changer de version.');
+      }
+      return showMessageVersion(db, id, offset);
+    },
   );
   handle('messages:send', z.tuple([idSchema, messageTextSchema]), (id, text) => {
     if (deps.ai.generation.isActive(id)) {
@@ -187,5 +201,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   handle('ai:set-engine', z.tuple([z.enum(AI_ENGINES)]), (engine) => deps.ai.setEngine(engine));
   handle('ai:test', z.tuple([]), () => deps.ai.test());
   handle('ai:reply', z.tuple([idSchema]), (id) => deps.ai.generation.start(id));
+  handle('ai:regenerate', z.tuple([idSchema]), (id) => deps.ai.generation.regenerate(id));
+  handle('ai:edit', z.tuple([idSchema, messageTextSchema]), (id, text) => deps.ai.generation.edit(id, text));
   handle('ai:cancel', z.tuple([idSchema]), (id) => deps.ai.generation.cancel(id));
 }

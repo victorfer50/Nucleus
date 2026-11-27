@@ -304,8 +304,9 @@ export function insertStressConversations(db: Db, total = 10_000, now = Date.now
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const insertMsg = db.prepare(
-    `INSERT INTO messages (id, conversation_id, role, content, agent_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO messages (id, conversation_id, parent_id, role, content, agent_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   );
+  const setLeaf = db.prepare('UPDATE conversations SET current_leaf_id = ? WHERE id = ?');
   const span = 2 * 365 * DAY;
   db.transaction(() => {
     for (let i = 1; i <= total; i++) {
@@ -325,23 +326,30 @@ export function insertStressConversations(db: Db, total = 10_000, now = Date.now
         at,
         at,
       );
+      // Fil linéaire : chaque message a pour parent le précédent.
+      const question = uuidv7();
+      const answer = uuidv7();
+      const thanks = uuidv7();
       insertMsg.run(
-        uuidv7(),
+        question,
         id,
+        null,
         'user',
         `Peux-tu traiter le sujet n° ${i} : ${topic.toLowerCase()} ?`,
         null,
         at,
       );
       insertMsg.run(
-        uuidv7(),
+        answer,
         id,
+        question,
         'assistant',
         `Voici une proposition pour ${topic.toLowerCase()}, étape par étape.`,
         agent.id,
         at,
       );
-      insertMsg.run(uuidv7(), id, 'user', 'Merci, on valide et on passe à la suite.', null, at);
+      insertMsg.run(thanks, id, answer, 'user', 'Merci, on valide et on passe à la suite.', null, at);
+      setLeaf.run(thanks, id);
     }
   })();
   return total;

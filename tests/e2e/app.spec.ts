@@ -64,7 +64,7 @@ test.describe('socle desktop', () => {
         'settings',
         'space',
       ],
-      schema: 2,
+      schema: 3,
     });
 
     // Une valeur invalide est refusée par le processus principal.
@@ -515,6 +515,69 @@ test.describe('intégration IA', () => {
       .click();
     await expect(messages()).toHaveCount(8);
     await expect(messages().nth(1)).toContainText('Réponse simulée de claude-sonnet-5-5');
+    await app.close();
+  });
+
+  test('copier, recommencer et modifier un message, avec navigation entre les versions', async () => {
+    let { app, page } = await launch(dir, FAKE_AI);
+    let chat = page.getByTestId('chat');
+    const messages = () => chat.getByTestId('message');
+    const version = (i: number) => messages().nth(i).getByTestId('version');
+
+    await page.getByRole('button', { name: 'Charger l’exemple' }).click();
+    await particle(page, 'Projet Alpha').click();
+    await particle(page, 'Agent Documentation').click();
+    await page.getByRole('button', { name: 'Nouvelle conversation avec Agent Documentation' }).click();
+    await chat.getByRole('textbox', { name: 'Message' }).fill('Rédige un plan');
+    await chat.getByRole('textbox', { name: 'Message' }).press('Enter');
+    await expect(messages().nth(1)).toHaveAttribute('data-status', 'complete');
+
+    // Copier la réponse : le texte arrive dans le presse-papiers du système.
+    await messages().nth(1).getByRole('button', { name: 'Copier la réponse' }).click();
+    await expect(messages().nth(1).getByRole('button', { name: 'Copié' })).toBeVisible();
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toContain('Réponse simulée');
+
+    // Recommencer : nouvelle version de la réponse, l'ancienne reste consultable.
+    await messages().nth(1).getByRole('button', { name: 'Recommencer la réponse' }).click();
+    await expect(version(1)).toHaveText('2/2');
+    await expect(messages().nth(1)).toHaveAttribute('data-status', 'complete');
+    await messages().nth(1).getByRole('button', { name: 'Version précédente' }).click();
+    await expect(version(1)).toHaveText('1/2');
+    await expect(messages().nth(1)).toContainText('Réponse simulée');
+
+    // Modifier mon message : Échap annule, Entrée crée une version et relance la réponse.
+    await messages().nth(0).getByRole('button', { name: 'Modifier le message' }).click();
+    const editor = chat.getByRole('textbox', { name: 'Message modifié' });
+    await expect(editor).toHaveValue('Rédige un plan');
+    await editor.press('Escape');
+    await expect(editor).toBeHidden();
+    await messages().nth(0).getByRole('button', { name: 'Modifier le message' }).click();
+    await editor.fill('Rédige un plan détaillé');
+    await editor.press('Enter');
+    await expect(version(0)).toHaveText('2/2');
+    await expect(messages().nth(0)).toContainText('Rédige un plan détaillé');
+    await expect(messages()).toHaveCount(2);
+    await expect(messages().nth(1)).toHaveAttribute('data-status', 'complete');
+    await expect(messages().nth(1)).toContainText('Historique reçu : 1 message.');
+    // La réponse de la nouvelle version n'a pas d'autre version.
+    await expect(version(1)).toHaveCount(0);
+
+    // Revenir à la première version du message : son ancienne suite réapparaît.
+    await messages().nth(0).getByRole('button', { name: 'Version précédente' }).click();
+    await expect(messages().nth(0)).toContainText('Rédige un plan');
+    await expect(messages().nth(0)).not.toContainText('détaillé');
+    await expect(version(1)).toHaveText('1/2');
+
+    // La version affichée est conservée au redémarrage.
+    await app.close();
+    ({ app, page } = await launch(dir, FAKE_AI));
+    chat = page.getByTestId('chat');
+    await page
+      .getByTestId('conversation-list')
+      .getByRole('button', { name: /^Rédige un plan/ })
+      .click();
+    await expect(version(0)).toHaveText('1/2');
+    await expect(version(1)).toHaveText('1/2');
     await app.close();
   });
 

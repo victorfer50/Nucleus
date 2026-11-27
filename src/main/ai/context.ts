@@ -10,7 +10,7 @@ import { DEFAULT_MODEL, type Effort } from '../../shared/catalog';
 import type { Conversation, Project } from '../../shared/types';
 import type { Db } from '../db/connection';
 import { findAgent } from '../db/repositories/agents';
-import { historyRows, parseReplyData, type MessageRow } from '../db/repositories/messages';
+import { currentLeafId, parseReplyData, pathRows, type MessageRow } from '../db/repositories/messages';
 import { ConversationError, getConversation } from '../domain/conversations';
 import { getProject } from '../domain/projects';
 import type { ChatRequest, ProviderMessage } from './provider';
@@ -101,8 +101,15 @@ export interface ReplyContext {
   request: ChatRequest;
 }
 
-/** Prépare la réponse à une conversation, ou explique pourquoi elle n'est pas possible. */
-export function buildReplyContext(db: Db, conversationId: string): ReplyContext {
+export interface ReplySetup {
+  conversation: Conversation;
+  agentId: string | null;
+  system: string;
+  config: EffectiveConfig;
+}
+
+/** Vérifie qu'une réponse est possible dans cette conversation et renvoie instructions et réglages. */
+export function replySetup(db: Db, conversationId: string): ReplySetup {
   const conversation = getConversation(db, conversationId);
   if (conversation.status === 'archived') {
     throw new ConversationError('Cette conversation est archivée : désarchivez-la pour la reprendre.');
@@ -112,33 +119,47 @@ export function buildReplyContext(db: Db, conversationId: string): ReplyContext 
     throw new ConversationError('Ce projet est archivé : restaurez-le pour reprendre ses conversations.');
   }
 
-  let system: string;
-  let config: EffectiveConfig;
   if (conversation.agentId) {
     const agent = findAgent(db, conversation.agentId);
     if (!agent) throw new ConversationError('L’agent de cette conversation n’existe plus.');
     if (agent.status === 'paused') {
       throw new ConversationError(`« ${agent.name} » est en pause : réactivez-le pour obtenir une réponse.`);
     }
-    system = agent.config.systemPrompt.trim();
-    config = effectiveAgentConfig(db, agent.id);
-  } else if (conversation.agentNameSnapshot) {
+    return {
+      conversation,
+      agentId: agent.id,
+      system: agent.config.systemPrompt.trim(),
+      config: effectiveAgentConfig(db, agent.id),
+    };
+  }
+  if (conversation.agentNameSnapshot) {
     throw new ConversationError(
       `L’agent « ${conversation.agentNameSnapshot} » a été supprimé : cette conversation reste consultable, mais ne peut plus recevoir de réponse.`,
     );
-  } else {
-    system = projectSystemPrompt(project);
-    config = { model: DEFAULT_MODEL, effort: null, maxTokens: DEFAULT_MAX_TOKENS };
   }
+  return {
+    conversation,
+    agentId: null,
+    system: projectSystemPrompt(project),
+    config: { model: DEFAULT_MODEL, effort: null, maxTokens: DEFAULT_MAX_TOKENS },
+  };
+}
 
+/**
+ * Prépare la réponse au message `replyToId` (par défaut, le dernier du fil affiché), ou explique
+ * pourquoi elle n'est pas possible. L'historique envoyé est le fil qui mène à ce message.
+ */
+export function buildReplyContext(db: Db, conversationId: string, replyToId?: string): ReplyContext {
+  const { conversation, agentId, system, config } = replySetup(db, conversationId);
   const systemHash = systemHashOf(system);
-  const messages = buildHistory(historyRows(db, conversationId), systemHash);
+  const lastId = replyToId ?? currentLeafId(db, conversationId);
+  const messages = buildHistory(lastId ? pathRows(db, lastId) : [], systemHash);
   if (messages.at(-1)?.role !== 'user') {
     throw new ConversationError('Aucun message n’attend de réponse : écrivez d’abord un message.');
   }
   return {
     conversation,
-    agentId: conversation.agentId,
+    agentId,
     systemHash,
     request: { model: config.model, system, messages, effort: config.effort, maxTokens: config.maxTokens },
   };

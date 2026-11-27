@@ -23,7 +23,7 @@ import {
 import { ProviderError, type ChatRequest } from '../../src/main/ai/provider';
 import { createAiService } from '../../src/main/ai/service';
 import type { Db } from '../../src/main/db/connection';
-import { historyRows } from '../../src/main/db/repositories/messages';
+import { threadRows } from '../../src/main/db/repositories/messages';
 import { createAgent, configureAgent } from '../../src/main/domain/agents';
 import { createConversation, listMessages } from '../../src/main/domain/conversations';
 import { createProject } from '../../src/main/domain/projects';
@@ -356,7 +356,7 @@ describe('choix du moteur', () => {
     const reply = listMessages(db, c.id, null).items.at(-1);
     expect(reply).toMatchObject({ status: 'complete', model: 'claude-sonnet-5-5' });
     expect(reply?.content).toContain('Instructions : « Tu documentes. »');
-    expect(historyRows(db, c.id).at(-1)?.provider).toBe('claude-code');
+    expect(threadRows(db, c.id).at(-1)?.provider).toBe('claude-code');
     expect(events.at(-1)?.type).toBe('done');
   });
 

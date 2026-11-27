@@ -14,6 +14,7 @@ import type {
   ConversationStats,
   Message,
   MessagePage,
+  ReplyStart,
   NewAgent,
   NewConversation,
   NewProject,
@@ -32,6 +33,7 @@ import type {
  */
 export interface IpcContract {
   'app:get-info': { args: []; result: AppInfo };
+  'app:copy-text': { args: [text: string]; result: void };
   'settings:get': { args: [key: SettingKey]; result: Settings[SettingKey] };
   'settings:set': { args: [key: SettingKey, value: Settings[SettingKey]]; result: void };
   'space:get': { args: []; result: SpaceData };
@@ -61,13 +63,16 @@ export interface IpcContract {
   'conversations:set-archived': { args: [id: string, archived: boolean]; result: Conversation };
   'conversations:remove': { args: [id: string]; result: { messages: number } };
   'messages:list': { args: [conversationId: string, cursor: string | null]; result: MessagePage };
+  'messages:show-version': { args: [messageId: string, offset: -1 | 1]; result: MessagePage };
   'messages:send': { args: [conversationId: string, text: string]; result: Message };
   'ai:status': { args: []; result: AiStatus };
   'ai:set-key': { args: [key: string]; result: AiStatus };
   'ai:remove-key': { args: []; result: AiStatus };
   'ai:set-engine': { args: [engine: AiEngine]; result: AiStatus };
   'ai:test': { args: []; result: { model: string } };
-  'ai:reply': { args: [conversationId: string]; result: Message };
+  'ai:reply': { args: [conversationId: string]; result: ReplyStart };
+  'ai:regenerate': { args: [messageId: string]; result: ReplyStart };
+  'ai:edit': { args: [messageId: string, text: string]; result: ReplyStart };
   'ai:cancel': { args: [conversationId: string]; result: void };
 }
 
@@ -88,6 +93,8 @@ export interface NucleusApi {
   readonly initialTheme: Theme;
   app: {
     getInfo(): Promise<AppInfo>;
+    /** Copie un texte dans le presse-papiers du système. */
+    copyText(text: string): Promise<void>;
   };
   settings: {
     get<K extends SettingKey>(key: K): Promise<Settings[K]>;
@@ -144,6 +151,8 @@ export interface NucleusApi {
     list(conversationId: string, cursor?: string | null): Promise<MessagePage>;
     /** Enregistre un message de l'utilisateur ; la réponse se demande ensuite avec `ai.reply`. */
     send(conversationId: string, text: string): Promise<Message>;
+    /** Affiche la version précédente (-1) ou suivante (+1) d'un message ; renvoie le fil affiché. */
+    showVersion(messageId: string, offset: -1 | 1): Promise<MessagePage>;
   };
   ai: {
     status(): Promise<AiStatus>;
@@ -154,8 +163,12 @@ export interface NucleusApi {
     setEngine(engine: AiEngine): Promise<AiStatus>;
     /** Vérifie l'accès avec le moteur choisi (sans générer de texte). */
     test(): Promise<{ model: string }>;
-    /** Lance la réponse de l'agent au dernier message ; renvoie le message en cours de rédaction. */
-    reply(conversationId: string): Promise<Message>;
+    /** Lance la réponse de l'agent au dernier message (ou remplace une réponse en échec). */
+    reply(conversationId: string): Promise<ReplyStart>;
+    /** Recommence une réponse : nouvelle version, l'ancienne reste consultable. */
+    regenerate(messageId: string): Promise<ReplyStart>;
+    /** Modifie un message (nouvelle version) et relance la réponse qui le suit. */
+    edit(messageId: string, text: string): Promise<ReplyStart>;
     /** Arrête la réponse en cours ; le texte déjà reçu est conservé. */
     cancel(conversationId: string): Promise<void>;
     /** Abonnement aux événements de génération ; renvoie la fonction de désabonnement. */

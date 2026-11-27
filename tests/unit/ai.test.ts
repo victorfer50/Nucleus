@@ -14,7 +14,7 @@ import { ProviderError, type ChatProvider, type ChatRequest } from '../../src/ma
 import type { Db } from '../../src/main/db/connection';
 import {
   failInterruptedReplies,
-  historyRows,
+  threadRows,
   insertMessage,
   type MessageRow,
 } from '../../src/main/db/repositories/messages';
@@ -141,6 +141,8 @@ describe('contexte envoyé au modèle', () => {
       seq,
       id: `m${seq}`,
       conversation_id: 'c',
+      parent_id: seq > 1 ? `m${seq - 1}` : null,
+      active_child_id: null,
       role,
       content: `texte ${seq}`,
       content_json: null,
@@ -201,8 +203,9 @@ describe('rédaction des réponses', () => {
     const { project, root } = setup();
     const c = createConversation(db, { projectId: project.id, agentId: root.id, text: 'Explique' });
     const { generation, events } = manager();
-    const pending = await generation.start(c.id);
+    const { reply: pending, thread } = await generation.start(c.id);
     expect(pending.status).toBe('streaming');
+    expect(thread.items.map((m) => m.role)).toEqual(['user', 'assistant']);
     await expect(generation.start(c.id)).rejects.toThrow(/déjà en cours/);
     await generation.settled(c.id);
 
@@ -301,7 +304,7 @@ describe('rédaction des réponses', () => {
     const c = createConversation(db, { projectId: project.id, agentId: root.id, text: 'x' });
     insertMessage(db, { conversationId: c.id, role: 'assistant', content: 'moitié', status: 'streaming' });
     expect(failInterruptedReplies(db)).toBe(1);
-    expect(historyRows(db, c.id).at(-1)).toMatchObject({ status: 'error', content: 'moitié' });
+    expect(threadRows(db, c.id).at(-1)).toMatchObject({ status: 'error', content: 'moitié' });
   });
 });
 

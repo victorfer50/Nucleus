@@ -1,15 +1,45 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { countTables, openDatabase, type Db } from '../../src/main/db/connection';
-import { LATEST_SCHEMA_VERSION, migrate, schemaVersion } from '../../src/main/db/migrate';
+import { LATEST_SCHEMA_VERSION, MIGRATIONS, migrate, schemaVersion } from '../../src/main/db/migrate';
 import { createTestDb, insertAgent, insertConversation, insertMessage, insertProject } from './helpers';
 
 describe('migrations', () => {
   it('crée le schéma complet sur une base vide', async () => {
     const db = openDatabase(':memory:');
     expect(schemaVersion(db)).toBe(0);
-    expect(await migrate(db)).toEqual([1, 2]);
+    expect(await migrate(db)).toEqual([1, 2, 3]);
     expect(schemaVersion(db)).toBe(LATEST_SCHEMA_VERSION);
     expect(countTables(db)).toBe(7);
+    db.close();
+  });
+
+  it('relie les messages existants en fil et retient le dernier comme fil affiché (schéma 3)', async () => {
+    const db = openDatabase(':memory:');
+    await migrate(db, { migrations: MIGRATIONS.slice(0, 2) });
+    insertProject(db, 'p1');
+    insertConversation(db, 'c1', 'p1', null);
+    insertConversation(db, 'c2', 'p1', null);
+    const add = db.prepare(
+      `INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, '2026-11-26')`,
+    );
+    add.run('m1', 'c1', 'user', 'un');
+    add.run('x1', 'c2', 'user', 'autre');
+    add.run('m2', 'c1', 'assistant', 'deux');
+    add.run('m3', 'c1', 'user', 'trois');
+
+    expect(await migrate(db)).toEqual([3]);
+    const parents = db.prepare('SELECT id, parent_id FROM messages ORDER BY seq').all();
+    expect(parents).toEqual([
+      { id: 'm1', parent_id: null },
+      { id: 'x1', parent_id: null },
+      { id: 'm2', parent_id: 'm1' },
+      { id: 'm3', parent_id: 'm2' },
+    ]);
+    const leaves = db.prepare('SELECT id, current_leaf_id FROM conversations ORDER BY id').all();
+    expect(leaves).toEqual([
+      { id: 'c1', current_leaf_id: 'm3' },
+      { id: 'c2', current_leaf_id: 'x1' },
+    ]);
     db.close();
   });
 

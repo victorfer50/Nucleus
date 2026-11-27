@@ -6,6 +6,7 @@ import type {
   ConversationSearchResult,
   ConversationStats,
   Message,
+  ReplyStart,
 } from '../../../shared/types';
 import { errorMessage } from '../lib/errors';
 import { useToast } from './toast';
@@ -58,8 +59,14 @@ interface ConversationsState {
   close: () => void;
   loadOlder: () => Promise<void>;
   send: (text: string) => Promise<boolean>;
-  /** Demande la réponse de l'agent au dernier message de la conversation. */
+  /** Demande la réponse de l'agent au dernier message de la conversation (ou réessaie une réponse en échec). */
   reply: (conversationId: string) => Promise<void>;
+  /** Recommence une réponse : nouvelle version, l'ancienne reste consultable. */
+  regenerate: (messageId: string) => Promise<void>;
+  /** Modifie un message (nouvelle version) et relance la réponse ; renvoie un message d'erreur, ou null. */
+  edit: (messageId: string, text: string) => Promise<string | null>;
+  /** Affiche la version précédente (-1) ou suivante (+1) d'un message. */
+  showVersion: (messageId: string, offset: -1 | 1) => Promise<void>;
   stop: (conversationId: string) => Promise<void>;
   handleEvent: (event: AiEvent) => void;
 
@@ -76,6 +83,8 @@ const sameScope = (a: ConversationScope, b: ConversationScope) =>
 
 let request = 0;
 let searchTimer: number | undefined;
+/** Réponses déjà terminées (fin reçue avant le retour de la demande de lancement, en théorie). */
+const finished = new Map<string, Message>();
 
 export const useConversations = create<ConversationsState>()((set, get) => {
   async function attempt<T>(run: () => Promise<T>): Promise<T | null> {
@@ -99,6 +108,48 @@ export const useConversations = create<ConversationsState>()((set, get) => {
         hits: s.results.hits.map((h) => (h.conversation.id === conversation.id ? { ...h, conversation } : h)),
       },
     }));
+  }
+
+  /** Réponse lancée : le fil renvoyé par le processus principal remplace celui affiché. */
+  function applyStart(conversationId: string, { reply, thread }: ReplyStart): void {
+    set((s) => {
+      const done = finished.get(reply.id);
+      const generating = done ? s.generating : { ...s.generating, [conversationId]: reply.id };
+      // Les morceaux déjà arrivés (événements plus rapides que la réponse IPC) sont conservés.
+      const streams = done
+        ? s.streams
+        : { ...s.streams, [reply.id]: s.streams[reply.id] ?? { text: '', reasoning: '' } };
+      if (s.current?.id !== conversationId) return { generating, streams };
+      return {
+        generating,
+        streams,
+        messages: thread.items.map((m) => finished.get(m.id) ?? m),
+        olderCursor: thread.olderCursor,
+      };
+    });
+    finished.delete(reply.id);
+  }
+
+  /**
+   * Lance une réponse. Une erreur s'affiche dans la conversation ouverte (ou en notification) ;
+   * avec `show = false`, elle est seulement renvoyée (modification : affichée sous la zone de saisie).
+   */
+  async function launch(
+    conversationId: string,
+    run: () => Promise<ReplyStart>,
+    show = true,
+  ): Promise<string | null> {
+    set({ replyError: null });
+    try {
+      applyStart(conversationId, await run());
+      return null;
+    } catch (e) {
+      const message = errorMessage(e);
+      if (!show) return message;
+      if (get().current?.id === conversationId) set({ replyError: message });
+      else toast().error(message);
+      return message;
+    }
   }
 
   return {
@@ -287,34 +338,27 @@ export const useConversations = create<ConversationsState>()((set, get) => {
     },
 
     reply: async (conversationId) => {
-      set({ replyError: null });
-      try {
-        const pending = await api().ai.reply(conversationId);
-        set((s) => {
-          if (s.current?.id !== conversationId) {
-            return {
-              generating: { ...s.generating, [conversationId]: pending.id },
-              streams: { ...s.streams, [pending.id]: s.streams[pending.id] ?? { text: '', reasoning: '' } },
-            };
-          }
-          // Comme en base : les réponses vides en échec à la fin de la conversation sont retirées avant la nouvelle.
-          const messages = s.messages.filter((m) => m.id !== pending.id);
-          while (messages.length) {
-            const last = messages[messages.length - 1]!;
-            if (last.role !== 'assistant' || last.status !== 'error' || last.content.trim()) break;
-            messages.pop();
-          }
-          return {
-            generating: { ...s.generating, [conversationId]: pending.id },
-            // Les morceaux déjà arrivés (événements plus rapides que la réponse IPC) sont conservés.
-            streams: { ...s.streams, [pending.id]: s.streams[pending.id] ?? { text: '', reasoning: '' } },
-            messages: [...messages, pending],
-          };
-        });
-      } catch (e) {
-        if (get().current?.id === conversationId) set({ replyError: errorMessage(e) });
-        else toast().error(errorMessage(e));
-      }
+      await launch(conversationId, () => api().ai.reply(conversationId));
+    },
+
+    regenerate: async (messageId) => {
+      const conversationId = get().current?.id;
+      if (conversationId) await launch(conversationId, () => api().ai.regenerate(messageId));
+    },
+
+    edit: async (messageId, text) => {
+      const conversationId = get().current?.id;
+      if (!conversationId) return null;
+      const error = await launch(conversationId, () => api().ai.edit(messageId, text), false);
+      if (!error) void get().refresh();
+      return error;
+    },
+
+    showVersion: async (messageId, offset) => {
+      const conversationId = get().current?.id;
+      const page = await attempt(() => api().messages.showVersion(messageId, offset));
+      if (!page || get().current?.id !== conversationId) return;
+      set({ messages: page.items, olderCursor: page.olderCursor });
     },
 
     stop: async (conversationId) => {
@@ -334,6 +378,11 @@ export const useConversations = create<ConversationsState>()((set, get) => {
         return;
       }
       const { message, conversationId } = event;
+      if (get().generating[conversationId] !== message.id) {
+        finished.set(message.id, message);
+        // Garde-fou : seules les dernières sont utiles.
+        if (finished.size > 20) finished.delete(finished.keys().next().value!);
+      }
       set((s) => {
         const streams = { ...s.streams };
         delete streams[message.id];

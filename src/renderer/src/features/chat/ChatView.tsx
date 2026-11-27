@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { AGENT_KINDS, DEFAULT_MODEL, LIMITS } from '../../../../shared/catalog';
 import type { Message, SpaceData } from '../../../../shared/types';
+import { copyText } from '../../lib/clipboard';
 import { kindSwatch, swatch } from '../../lib/colors';
 import { messageTime } from '../../lib/format';
 import { useAi } from '../../stores/ai';
@@ -36,7 +37,8 @@ function Chat({ data }: { data: SpaceData }) {
   const openDialog = useDialogs((s) => s.open);
   const { open, current, messages, olderCursor, sending, streams, generating, replyError } =
     useConversations();
-  const { close, send, loadOlder, setArchived, reply, stop } = useConversations.getState();
+  const { close, send, loadOlder, setArchived, reply, stop, regenerate, edit, showVersion } =
+    useConversations.getState();
   const scroller = useRef<HTMLDivElement>(null);
 
   const projectId = open?.kind === 'draft' ? open.projectId : current?.projectId;
@@ -56,6 +58,9 @@ function Chat({ data }: { data: SpaceData }) {
   const busyId = current ? generating[current.id] : undefined;
   const last = messages.at(-1);
   const keyMissing = aiStatus !== null && !aiStatus.configured;
+  // Modifier ou recommencer relance une réponse : impossible dans ces cas.
+  const replyBlocked = archived || agent?.status === 'paused' || (!agent && !!current?.agentNameSnapshot);
+  const locked = !!busyId || sending;
   // Dernier message sans réponse (après une erreur au lancement, une fermeture, ou avant l'intégration IA).
   const unanswered = !busyId && !sending && last?.role === 'user' && !archived;
 
@@ -157,9 +162,15 @@ function Chat({ data }: { data: SpaceData }) {
               agentName={agentName}
               color={color.fill}
               stream={m.id === busyId ? (streams[m.id] ?? EMPTY_STREAM) : null}
+              isLast={m === last}
+              locked={locked}
+              replyBlocked={replyBlocked}
               onRetry={
                 m === last && m.status === 'error' && !archived ? () => void reply(m.conversationId) : null
               }
+              onEdit={edit}
+              onRegenerate={regenerate}
+              onVersion={showVersion}
             />
           ))}
           {replyError && unanswered ? (
@@ -217,33 +228,98 @@ const MessageView = memo(function MessageView({
   agentName,
   color,
   stream,
+  isLast,
+  locked,
+  replyBlocked,
   onRetry,
+  onEdit,
+  onRegenerate,
+  onVersion,
 }: {
   message: Message;
   agentName: string;
   color: string;
   /** Contenu reçu en continu, si la réponse est en cours de rédaction. */
   stream: { text: string; reasoning: string } | null;
+  isLast: boolean;
+  /** Une réponse est en cours (ou un envoi) : rien ne peut changer le fil. */
+  locked: boolean;
+  /** La conversation ne peut pas recevoir de réponse (archivée, agent en pause ou supprimé). */
+  replyBlocked: boolean;
   onRetry: (() => void) | null;
+  onEdit: (messageId: string, text: string) => Promise<string | null>;
+  onRegenerate: (messageId: string) => Promise<void>;
+  onVersion: (messageId: string, offset: -1 | 1) => Promise<void>;
 }) {
   const user = message.role === 'user';
   const streaming = stream !== null || message.status === 'streaming' || message.status === 'pending';
   const text = stream ? stream.text : message.content;
   const reasoning = stream ? stream.reasoning : message.reasoning;
   const tokens = message.outputTokens ? ` · ${message.outputTokens.toLocaleString('fr-FR')} tokens` : '';
+  const [editing, setEditing] = useState(false);
+  const canChange = !locked && !replyBlocked;
+
+  const actions = !streaming && !editing && (
+    <MessageActions
+      message={message}
+      pinned={isLast && !user}
+      onCopy={message.content.trim() ? () => copyText(message.content) : null}
+      onEdit={user && canChange ? () => setEditing(true) : null}
+      onRegenerate={
+        !user && isLast && canChange && message.status === 'complete'
+          ? () => void onRegenerate(message.id)
+          : null
+      }
+      onVersion={message.versionCount > 1 ? (offset) => void onVersion(message.id, offset) : null}
+      versionsLocked={locked}
+    />
+  );
+
+  if (user) {
+    return (
+      <article
+        className={`${styles.message} ${styles.user}`}
+        data-testid="message"
+        data-status={message.status}
+      >
+        <div className={`${styles.userColumn} ${editing ? styles.editingColumn : ''}`}>
+          {editing ? (
+            <EditBox
+              initial={message.content}
+              onCancel={() => setEditing(false)}
+              onSubmit={async (next) => {
+                // En cas de succès, le fil est remplacé : ce message laisse place à sa nouvelle version.
+                const error = await onEdit(message.id, next);
+                if (!error) setEditing(false);
+                return error;
+              }}
+            />
+          ) : (
+            <div className={styles.body}>
+              <div className={styles.meta}>
+                <b>Vous</b> · {messageTime(message.createdAt)}
+              </div>
+              <p className={styles.plain}>{text}</p>
+            </div>
+          )}
+          {actions}
+        </div>
+      </article>
+    );
+  }
 
   return (
     <article
-      className={`${styles.message} ${user ? styles.user : styles.assistant}`}
+      className={`${styles.message} ${styles.assistant}`}
       data-testid="message"
       data-status={message.status}
       aria-busy={streaming || undefined}
     >
-      {!user && <span className={styles.avatar} style={{ '--c': color } as CSSProperties} />}
+      <span className={styles.avatar} style={{ '--c': color } as CSSProperties} />
       <div className={styles.body}>
         <div className={styles.meta}>
-          <b>{user ? 'Vous' : agentName}</b> · {messageTime(message.createdAt)}
-          {!user && !streaming && message.model && (
+          <b>{agentName}</b> · {messageTime(message.createdAt)}
+          {!streaming && message.model && (
             <span className={styles.metaModel}>
               {' '}
               · {message.model}
@@ -251,15 +327,13 @@ const MessageView = memo(function MessageView({
             </span>
           )}
         </div>
-        {!user && reasoning && (
+        {reasoning && (
           <details className={styles.reasoning} data-testid="reasoning">
             <summary>{streaming && !text ? 'Réflexion en cours…' : 'Réflexion'}</summary>
             <p>{reasoning}</p>
           </details>
         )}
-        {user ? (
-          <p className={styles.plain}>{text}</p>
-        ) : text ? (
+        {text ? (
           <div className={streaming ? styles.streaming : undefined}>
             <Markdown text={text} />
           </div>
@@ -272,12 +346,12 @@ const MessageView = memo(function MessageView({
             </div>
           )
         )}
-        {!user && message.status === 'complete' && message.stopReason === 'max_tokens' && (
+        {message.status === 'complete' && message.stopReason === 'max_tokens' && (
           <p className={styles.truncated}>
             Réponse tronquée : la longueur maximale a été atteinte (réglable dans l’onglet Modèle de l’agent).
           </p>
         )}
-        {!user && message.status === 'error' && (
+        {message.status === 'error' && (
           <div className={styles.failure} role="alert">
             <Icon name="close" size={14} />
             <span>{message.error ?? 'La réponse a échoué.'}</span>
@@ -288,10 +362,185 @@ const MessageView = memo(function MessageView({
             )}
           </div>
         )}
+        {actions}
       </div>
     </article>
   );
 });
+
+/** Boutons sous un message : versions (toujours visibles), copier, modifier, recommencer (au survol). */
+function MessageActions({
+  message,
+  pinned,
+  onCopy,
+  onEdit,
+  onRegenerate,
+  onVersion,
+  versionsLocked,
+}: {
+  message: Message;
+  /** Toujours visibles (dernière réponse), sinon au survol ou au clavier. */
+  pinned: boolean;
+  onCopy: (() => Promise<boolean>) | null;
+  onEdit: (() => void) | null;
+  onRegenerate: (() => void) | null;
+  onVersion: ((offset: -1 | 1) => void) | null;
+  versionsLocked: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  if (!onCopy && !onEdit && !onRegenerate && !onVersion) return null;
+  const what = message.role === 'user' ? 'le message' : 'la réponse';
+
+  return (
+    <div className={styles.actions} data-pinned={pinned || undefined} data-testid="message-actions">
+      {onVersion && (
+        <span className={styles.versions}>
+          <button
+            type="button"
+            className={styles.action}
+            aria-label="Version précédente"
+            disabled={versionsLocked || message.versionIndex <= 1}
+            onClick={() => onVersion(-1)}
+          >
+            <Icon name="chevronLeft" size={14} />
+          </button>
+          <span
+            className={styles.versionLabel}
+            aria-label={`Version ${message.versionIndex} sur ${message.versionCount}`}
+            data-testid="version"
+          >
+            {message.versionIndex}/{message.versionCount}
+          </span>
+          <button
+            type="button"
+            className={styles.action}
+            aria-label="Version suivante"
+            disabled={versionsLocked || message.versionIndex >= message.versionCount}
+            onClick={() => onVersion(1)}
+          >
+            <Icon name="chevron" size={14} />
+          </button>
+        </span>
+      )}
+      <span className={styles.tools}>
+        {onCopy && (
+          <button
+            type="button"
+            className={styles.action}
+            aria-label={copied ? 'Copié' : `Copier ${what}`}
+            title={copied ? 'Copié' : 'Copier'}
+            onClick={async () => setCopied(await onCopy())}
+          >
+            <Icon name={copied ? 'check' : 'copy'} size={15} />
+          </button>
+        )}
+        {onEdit && (
+          <button
+            type="button"
+            className={styles.action}
+            aria-label="Modifier le message"
+            title="Modifier"
+            onClick={onEdit}
+          >
+            <Icon name="edit" size={15} />
+          </button>
+        )}
+        {onRegenerate && (
+          <button
+            type="button"
+            className={styles.action}
+            aria-label="Recommencer la réponse"
+            title="Recommencer"
+            onClick={onRegenerate}
+          >
+            <Icon name="retry" size={15} />
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** Modification d'un message, à sa place : Entrée envoie, Maj + Entrée va à la ligne, Échap annule. */
+function EditBox({
+  initial,
+  onCancel,
+  onSubmit,
+}: {
+  initial: string;
+  onCancel: () => void;
+  onSubmit: (text: string) => Promise<string | null>;
+}) {
+  const [text, setText] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  const changed = !!text.trim() && text.trim() !== initial.trim();
+
+  const submit = async () => {
+    if (!changed || busy) return;
+    setBusy(true);
+    setError(null);
+    const failure = await onSubmit(text);
+    if (failure) setError(failure);
+    setBusy(false);
+  };
+
+  return (
+    <form
+      className={styles.editBox}
+      aria-label="Modifier le message"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <textarea
+        ref={ref}
+        value={text}
+        rows={Math.min(12, Math.max(2, text.split('\n').length))}
+        maxLength={LIMITS.message}
+        aria-label="Message modifié"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            onCancel();
+          } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void submit();
+          }
+        }}
+      />
+      {error && (
+        <p className={styles.editError} role="alert">
+          {error}
+        </p>
+      )}
+      <div className={styles.editFoot}>
+        <span className={styles.editNote}>
+          Une nouvelle version sera créée ; l’actuelle reste consultable.
+        </span>
+        <Button onClick={onCancel}>Annuler</Button>
+        <Button type="submit" variant="primary" disabled={!changed || busy}>
+          Envoyer
+        </Button>
+      </div>
+    </form>
+  );
+}
 
 function Composer({
   placeholder,

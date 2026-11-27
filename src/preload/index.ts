@@ -25,6 +25,7 @@ const api: NucleusApi = {
   initialTheme: isTheme(themeArg) ? themeArg : 'dark',
   app: {
     getInfo: () => invoke('app:get-info'),
+    copyText: (text) => invoke('app:copy-text', text),
   },
   settings: {
     get: (key) => invoke('settings:get', key) as never,
@@ -64,6 +65,7 @@ const api: NucleusApi = {
   messages: {
     list: (conversationId, cursor) => invoke('messages:list', conversationId, cursor ?? null),
     send: (conversationId, text) => invoke('messages:send', conversationId, text),
+    showVersion: (messageId, offset) => invoke('messages:show-version', messageId, offset),
   },
   ai: {
     status: () => invoke('ai:status'),
@@ -72,6 +74,8 @@ const api: NucleusApi = {
     setEngine: (engine) => invoke('ai:set-engine', engine),
     test: () => invoke('ai:test'),
     reply: (conversationId) => invoke('ai:reply', conversationId),
+    regenerate: (messageId) => invoke('ai:regenerate', messageId),
+    edit: (messageId, text) => invoke('ai:edit', messageId, text),
     cancel: (conversationId) => invoke('ai:cancel', conversationId),
     // Seul canal écouté par l'interface ; l'événement IPC brut n'est jamais transmis.
     onEvent: (listener) => {

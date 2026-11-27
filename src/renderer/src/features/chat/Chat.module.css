@@ -157,8 +157,21 @@
   justify-content: flex-end;
 }
 
-.user .body {
+/* Message de l'utilisateur : bulle, puis ses boutons, alignés à droite. */
+.userColumn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   max-width: 78%;
+  min-width: 0;
+}
+
+.editingColumn {
+  width: 78%;
+}
+
+.user .body {
+  max-width: 100%;
   padding: 10px 14px;
   border-radius: 16px 16px 4px 16px;
   background: var(--surface-2);
@@ -497,4 +510,113 @@
     transform: translateY(-4px);
     opacity: 1;
   }
+}
+
+/* Boutons sous un message : versions toujours visibles, outils au survol (ou au clavier). */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin-top: 4px;
+}
+
+.assistant .actions {
+  margin-left: -6px;
+}
+
+.tools {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.message:hover .tools,
+.message:focus-within .tools,
+.actions[data-pinned] .tools {
+  opacity: 1;
+}
+
+.action {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.action:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.action:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+
+.action:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.versions {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.versionLabel {
+  min-width: 26px;
+  text-align: center;
+}
+
+/* Modification d'un message, à sa place. */
+.editBox {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--violet) 55%, var(--line));
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.editBox textarea {
+  width: 100%;
+  resize: vertical;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.55;
+}
+
+.editFoot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.editNote {
+  flex: 1;
+  min-width: 160px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.editError {
+  margin: 6px 0 0;
+  color: var(--danger-text);
+  font-size: 12.5px;
 }

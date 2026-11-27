@@ -219,6 +219,15 @@ export interface Message {
   stopReason: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
+  /** Rang de cette version parmi celles du même message (à partir de 1), et nombre de versions. */
+  versionIndex: number;
+  versionCount: number;
+}
+
+/** Réponse lancée : le message en cours de rédaction et le fil affiché qui le contient. */
+export interface ReplyStart {
+  reply: Message;
+  thread: MessagePage;
 }
 
 export interface MessagePage {

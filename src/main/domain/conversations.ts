@@ -31,7 +31,7 @@ import {
   type Filter,
   type ResolvedScope,
 } from '../db/repositories/conversations';
-import { insertMessage, listMessageRows } from '../db/repositories/messages';
+import { findMessageRow, insertMessage, listMessageRows, showVersion } from '../db/repositories/messages';
 import { HierarchyError } from './agents';
 import { NotFoundError, getProject } from './projects';
 
@@ -158,10 +158,20 @@ export function removeConversation(db: Db, id: string): { messages: number } {
   })();
 }
 
+/** Fil affiché d'une conversation : derniers messages, ou ceux qui précèdent le curseur. */
 export function listMessages(db: Db, conversationId: string, cursor: string | null): MessagePage {
   getConversation(db, conversationId);
-  const before = cursor ? Number(cursor) : null;
-  return listMessageRows(db, conversationId, Number.isFinite(before) ? before : null, MESSAGE_PAGE_SIZE);
+  return listMessageRows(db, conversationId, cursor, MESSAGE_PAGE_SIZE);
+}
+
+/** Affiche la version précédente (-1) ou suivante (+1) d'un message ; renvoie le nouveau fil affiché. */
+export function showMessageVersion(db: Db, messageId: string, offset: -1 | 1): MessagePage {
+  return db.transaction(() => {
+    const message = findMessageRow(db, messageId);
+    if (!message) throw new NotFoundError('Ce message n’existe plus.');
+    if (!showVersion(db, messageId, offset)) throw new ConversationError('Cette version n’existe pas.');
+    return listMessageRows(db, message.conversation_id, null, MESSAGE_PAGE_SIZE);
+  })();
 }
 
 /** Enregistre un message de l'utilisateur. La réponse de l'agent arrivera avec l'intégration IA (phase 6). */
