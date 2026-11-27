@@ -1,0 +1,48 @@
+appId: io.nucleus.desktop
+productName: Nucléus
+copyright: Nucléus
+
+directories:
+  output: dist
+  buildResources: resources
+
+files:
+  - out/**/*
+  - '!**/*.map'
+  # better-sqlite3 : on ne garde que le binaire Windows x64 précompilé
+  - '!node_modules/better-sqlite3/deps/**'
+  - '!node_modules/better-sqlite3/src/**'
+  - '!node_modules/better-sqlite3/binding.gyp'
+  - '!node_modules/better-sqlite3/prebuilds/{darwin,linux,linuxmusl}-*.node'
+  - '!node_modules/better-sqlite3/prebuilds/win32-arm64.node'
+
+asarUnpack:
+  - '**/*.node'
+
+# Les binaires natifs sont précompilés (N-API) : aucune recompilation nécessaire.
+npmRebuild: false
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: resources/icon.png
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Nucléus
+  artifactName: Nucleus-Setup-${version}.${ext}
+
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  # L'interface est servie par app:// : file:// n'a besoin d'aucun privilège particulier.
+  grantFileProtocolExtraPrivileges: false

@@ -1,0 +1,235 @@
+import { create } from 'zustand';
+import type {
+  Agent,
+  AgentConfigPatch,
+  AgentPatch,
+  NewAgent,
+  NewProject,
+  Project,
+  ProjectPatch,
+  SpaceData,
+} from '../../../shared/types';
+import { computeFanLayout, rotationToFocus } from '../features/space/fanLayout';
+import { pivotOf } from '../features/space/focus';
+import {
+  CORE_ID,
+  buildTree,
+  expandedAfterSelect,
+  isVisibleProject,
+  projectIdOf,
+} from '../features/space/tree';
+import { errorMessage } from '../lib/errors';
+import { useToast } from './toast';
+
+interface SpaceState {
+  data: SpaceData | null;
+  status: 'loading' | 'ready' | 'error';
+  error: string | null;
+  /** CORE_ID ou identifiant d'un projet / agent. */
+  selectedId: string;
+  expanded: ReadonlySet<string>;
+  /**
+   * Rotation de l'espace autour du noyau (degrés) : la branche regardée s'ouvre toujours vers la droite,
+   * ce qui donne une lecture de gauche à droite (noyau → projet → agents → sous-agents).
+   */
+  rotation: number;
+  load: () => Promise<void>;
+  loadExample: () => Promise<void>;
+  /** Sélectionne un nœud et déplie son chemin. Re-sélectionner un nœud ouvert le replie, sauf `toggle: false`. */
+  select: (id: string, options?: { toggle?: boolean }) => void;
+  foldAll: () => void;
+
+  // Modifications (phase 4) : chaque action enregistre dans la base puis met l'espace à jour.
+  createProject: (input: NewProject) => Promise<Project | null>;
+  updateProject: (id: string, patch: ProjectPatch) => Promise<void>;
+  archiveProject: (id: string) => Promise<void>;
+  restoreProject: (id: string) => Promise<void>;
+  removeProject: (id: string) => Promise<void>;
+  createAgent: (input: NewAgent) => Promise<Agent | null>;
+  updateAgent: (id: string, patch: AgentPatch) => Promise<void>;
+  configureAgent: (id: string, patch: AgentConfigPatch) => Promise<void>;
+  moveAgent: (id: string, parentId: string | null) => Promise<void>;
+  removeAgent: (id: string) => Promise<void>;
+}
+
+const api = () => window.nucleus;
+const toast = () => useToast.getState();
+
+export const useSpace = create<SpaceState>()((set, get) => {
+  /**
+   * Recharge l'espace depuis la base après un changement de structure.
+   * Les branches dépliées et la sélection qui n'existent plus sont oubliées.
+   */
+  async function refresh(): Promise<void> {
+    const data = await api().space.get();
+    const tree = buildTree(data);
+    const { selectedId, expanded } = get();
+    const projectId = projectIdOf(tree, selectedId);
+    const selectionGone =
+      selectedId !== CORE_ID &&
+      (!tree.nodes.has(selectedId) || !isVisibleProject(tree.nodes.get(projectId!)));
+    set({
+      data,
+      status: 'ready',
+      error: null,
+      selectedId: selectionGone ? CORE_ID : selectedId,
+      expanded: new Set([...expanded].filter((id) => tree.nodes.has(id))),
+    });
+  }
+
+  /** Exécute une modification ; en cas d'échec, affiche l'erreur et resynchronise avec la base. */
+  async function attempt<T>(run: () => Promise<T>): Promise<T | null> {
+    try {
+      return await run();
+    } catch (e) {
+      toast().error(errorMessage(e));
+      await refresh().catch(() => undefined);
+      return null;
+    }
+  }
+
+  /** Variante sans résultat. */
+  const act = (run: () => Promise<unknown>): Promise<void> => attempt(run).then(() => undefined);
+
+  /** Modification locale immédiate (l'espace et les panneaux réagissent sans attendre la base). */
+  function patchData(update: (data: SpaceData) => SpaceData): void {
+    const { data } = get();
+    if (data) set({ data: update(data) });
+  }
+
+  const nameOf = (id: string) => {
+    const data = get().data;
+    return data?.projects.find((p) => p.id === id)?.name ?? data?.agents.find((a) => a.id === id)?.name ?? '';
+  };
+
+  return {
+    data: null,
+    status: 'loading',
+    error: null,
+    selectedId: CORE_ID,
+    expanded: new Set(),
+    rotation: 0,
+
+    load: async () => {
+      try {
+        const data = await api().space.get();
+        set({ data, status: 'ready', error: null });
+      } catch (e) {
+        set({ status: 'error', error: errorMessage(e) });
+      }
+    },
+
+    loadExample: async () => {
+      try {
+        const data = await api().space.loadExample();
+        set({ data, status: 'ready', error: null, selectedId: CORE_ID, expanded: new Set() });
+      } catch (e) {
+        toast().error(errorMessage(e));
+      }
+    },
+
+    select: (id, options) => {
+      const { data, selectedId, expanded, rotation } = get();
+      if (!data) return;
+      const tree = buildTree(data);
+      if (id !== CORE_ID && !tree.nodes.has(id)) return;
+      const toggle = (options?.toggle ?? true) && selectedId === id;
+      const nextExpanded = expandedAfterSelect(tree, expanded, id, toggle);
+
+      let nextRotation = rotation;
+      const layout = computeFanLayout(tree, nextExpanded);
+      const pivot = pivotOf(tree, layout, id);
+      const placement = pivot === CORE_ID ? undefined : layout.placements.get(pivot);
+      if (placement) nextRotation = rotationToFocus(rotation, (placement.out * 180) / Math.PI);
+
+      set({ selectedId: id, expanded: nextExpanded, rotation: nextRotation });
+    },
+
+    foldAll: () => set({ selectedId: CORE_ID, expanded: new Set() }),
+
+    createProject: (input) =>
+      attempt(async () => {
+        const project = await api().projects.create(input);
+        await refresh();
+        get().select(project.id, { toggle: false });
+        toast().show(`« ${project.name} » créé`);
+        return project;
+      }),
+
+    updateProject: (id, patch) =>
+      act(async () => {
+        patchData((d) => ({ ...d, projects: d.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
+        await api().projects.update(id, patch);
+      }),
+
+    archiveProject: (id) =>
+      act(async () => {
+        const project = await api().projects.archive(id);
+        await refresh();
+        toast().show(`« ${project.name} » archivé`, {
+          label: 'Annuler',
+          run: () => void get().restoreProject(id),
+        });
+      }),
+
+    restoreProject: (id) =>
+      act(async () => {
+        await api().projects.restore(id);
+        await refresh();
+        get().select(id, { toggle: false });
+        toast().dismiss();
+      }),
+
+    removeProject: (id) =>
+      act(async () => {
+        const name = nameOf(id);
+        await api().projects.remove(id);
+        await refresh();
+        toast().show(`Projet « ${name} » supprimé`);
+      }),
+
+    createAgent: (input) =>
+      attempt(async () => {
+        const agent = await api().agents.create(input);
+        await refresh();
+        get().select(agent.id, { toggle: false });
+        toast().show(`« ${agent.name} » ajouté à « ${nameOf(agent.parentId ?? agent.projectId)} »`);
+        return agent;
+      }),
+
+    updateAgent: (id, patch) =>
+      act(async () => {
+        patchData((d) => ({ ...d, agents: d.agents.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
+        await api().agents.update(id, patch);
+      }),
+
+    configureAgent: (id, patch) =>
+      act(async () => {
+        patchData((d) => ({
+          ...d,
+          agents: d.agents.map((a) => (a.id === id ? { ...a, config: { ...a.config, ...patch } } : a)),
+        }));
+        await api().agents.configure(id, patch);
+      }),
+
+    moveAgent: (id, parentId) =>
+      act(async () => {
+        const agent = await api().agents.move(id, parentId);
+        await refresh();
+        get().select(id, { toggle: false });
+        toast().show(`« ${agent.name} » rattaché à « ${nameOf(parentId ?? agent.projectId)} »`);
+      }),
+
+    removeAgent: (id) =>
+      act(async () => {
+        const agent = get().data?.agents.find((a) => a.id === id);
+        const impact = await api().agents.remove(id);
+        await refresh();
+        if (agent) get().select(agent.parentId ?? agent.projectId, { toggle: false });
+        const kept = impact.conversations
+          ? ` · ${impact.conversations} conversation${impact.conversations > 1 ? 's' : ''} conservée${impact.conversations > 1 ? 's' : ''}`
+          : '';
+        toast().show(`« ${agent?.name ?? 'Agent'} » supprimé${kept}`);
+      }),
+  };
+});

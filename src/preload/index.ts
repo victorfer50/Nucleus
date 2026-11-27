@@ -1,0 +1,87 @@
+// Preload (bac à sable) : seul pont entre l'interface et le processus principal.
+// On expose une API métier fermée, jamais ipcRenderer lui-même.
+import { contextBridge, ipcRenderer } from 'electron';
+import {
+  AI_EVENT_CHANNEL,
+  type IpcChannel,
+  type IpcContract,
+  type IpcResult,
+  type NucleusApi,
+} from '../shared/api';
+import { isTheme, type AiEvent } from '../shared/types';
+
+async function invoke<C extends IpcChannel>(
+  channel: C,
+  ...args: IpcContract[C]['args']
+): Promise<IpcContract[C]['result']> {
+  const result = (await ipcRenderer.invoke(channel, ...args)) as IpcResult<IpcContract[C]['result']>;
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
+}
+
+const themeArg = process.argv.find((arg) => arg.startsWith('--nucleus-theme='))?.split('=')[1];
+
+const api: NucleusApi = {
+  initialTheme: isTheme(themeArg) ? themeArg : 'dark',
+  app: {
+    getInfo: () => invoke('app:get-info'),
+  },
+  settings: {
+    get: (key) => invoke('settings:get', key) as never,
+    set: (key, value) => invoke('settings:set', key, value),
+  },
+  space: {
+    get: () => invoke('space:get'),
+    loadExample: () => invoke('space:load-example'),
+  },
+  projects: {
+    create: (input) => invoke('projects:create', input),
+    update: (id, patch) => invoke('projects:update', id, patch),
+    archive: (id) => invoke('projects:archive', id),
+    restore: (id) => invoke('projects:restore', id),
+    removalImpact: (id) => invoke('projects:removal-impact', id),
+    remove: (id) => invoke('projects:remove', id),
+  },
+  agents: {
+    create: (input) => invoke('agents:create', input),
+    update: (id, patch) => invoke('agents:update', id, patch),
+    configure: (id, patch) => invoke('agents:configure', id, patch),
+    move: (id, parentId) => invoke('agents:move', id, parentId),
+    removalImpact: (id) => invoke('agents:removal-impact', id),
+    remove: (id) => invoke('agents:remove', id),
+  },
+  conversations: {
+    list: (query) => invoke('conversations:list', query),
+    search: (text, scope, status) => invoke('conversations:search', text, scope, status),
+    stats: (scope) => invoke('conversations:stats', scope),
+    get: (id) => invoke('conversations:get', id),
+    create: (input) => invoke('conversations:create', input),
+    rename: (id, title) => invoke('conversations:rename', id, title),
+    setPinned: (id, pinned) => invoke('conversations:set-pinned', id, pinned),
+    setArchived: (id, archived) => invoke('conversations:set-archived', id, archived),
+    remove: (id) => invoke('conversations:remove', id),
+  },
+  messages: {
+    list: (conversationId, cursor) => invoke('messages:list', conversationId, cursor ?? null),
+    send: (conversationId, text) => invoke('messages:send', conversationId, text),
+  },
+  ai: {
+    status: () => invoke('ai:status'),
+    setKey: (key) => invoke('ai:set-key', key),
+    removeKey: () => invoke('ai:remove-key'),
+    setEngine: (engine) => invoke('ai:set-engine', engine),
+    test: () => invoke('ai:test'),
+    reply: (conversationId) => invoke('ai:reply', conversationId),
+    cancel: (conversationId) => invoke('ai:cancel', conversationId),
+    // Seul canal écouté par l'interface ; l'événement IPC brut n'est jamais transmis.
+    onEvent: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: AiEvent) => listener(payload);
+      ipcRenderer.on(AI_EVENT_CHANNEL, handler);
+      return () => {
+        ipcRenderer.removeListener(AI_EVENT_CHANNEL, handler);
+      };
+    },
+  },
+};
+
+contextBridge.exposeInMainWorld('nucleus', api);

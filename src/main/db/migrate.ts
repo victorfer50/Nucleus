@@ -1,0 +1,58 @@
+import type { Db } from './connection';
+import init001 from './migrations/001_init.sql?raw';
+import conversationSearch002 from './migrations/002_conversation_search.sql?raw';
+
+export interface Migration {
+  version: number;
+  name: string;
+  sql: string;
+}
+
+/** Migrations dans l'ordre. Une migration publiée ne se modifie plus : on en ajoute une nouvelle. */
+export const MIGRATIONS: readonly Migration[] = [
+  { version: 1, name: 'init', sql: init001 },
+  { version: 2, name: 'conversation-search', sql: conversationSearch002 },
+];
+
+export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+
+export function schemaVersion(db: Db): number {
+  return db.pragma('user_version', { simple: true }) as number;
+}
+
+export interface MigrateOptions {
+  /** Appelée avant de modifier une base qui contient déjà des données (version > 0). */
+  backupBeforeMigration?: (fromVersion: number) => Promise<unknown>;
+  migrations?: readonly Migration[];
+}
+
+/**
+ * Applique les migrations manquantes, chacune dans sa propre transaction.
+ * Refuse d'ouvrir une base créée par une version plus récente de l'application.
+ */
+export async function migrate(db: Db, options: MigrateOptions = {}): Promise<number[]> {
+  const migrations = options.migrations ?? MIGRATIONS;
+  const latest = migrations[migrations.length - 1]?.version ?? 0;
+  const current = schemaVersion(db);
+
+  if (current > latest) {
+    throw new Error(
+      `La base de données (schéma ${current}) a été créée par une version plus récente de Nucléus (schéma ${latest}).`,
+    );
+  }
+
+  const pending = migrations.filter((m) => m.version > current);
+  if (pending.length === 0) return [];
+
+  if (current > 0 && options.backupBeforeMigration) {
+    await options.backupBeforeMigration(current);
+  }
+
+  for (const migration of pending) {
+    db.transaction(() => {
+      db.exec(migration.sql);
+      db.pragma(`user_version = ${migration.version}`);
+    })();
+  }
+  return pending.map((m) => m.version);
+}

@@ -1,0 +1,109 @@
+import type { CSSProperties } from 'react';
+import { LIMITS } from '../../../../shared/catalog';
+import type { Project } from '../../../../shared/types';
+import { swatch } from '../../lib/colors';
+import { useConversations } from '../../stores/conversations';
+import { useDialogs } from '../../stores/dialogs';
+import { useSpace } from '../../stores/space';
+import { useTheme } from '../../stores/theme';
+import { AutoField, Button, Field, IconPicker, Swatches } from '../../ui/controls';
+import { Icon } from '../../ui/Icon';
+import { askRemoveProject } from '../dialogs/actions';
+import { childrenOf, descendantsOf, type TreeIndex } from '../space/tree';
+import styles from './Inspector.module.css';
+import { Actions, AgentRow, MiniAdd, Section, dateFormat, plural, requiredName } from './parts';
+
+export function ProjectInspector({ tree, project }: { tree: TreeIndex; project: Project }) {
+  const select = useSpace((s) => s.select);
+  const updateProject = useSpace((s) => s.updateProject);
+  const archiveProject = useSpace((s) => s.archiveProject);
+  const openDialog = useDialogs((s) => s.open);
+  const openDraft = useConversations((s) => s.openDraft);
+  // Statistiques de la portée courante : celle du projet sélectionné.
+  const conversations = useConversations((s) =>
+    s.scope.kind === 'project' && s.scope.id === project.id ? s.stats.active : null,
+  );
+  const theme = useTheme((s) => s.theme);
+  const colors = swatch(project.color, theme);
+  const agents = childrenOf(tree, project.id);
+  const total = descendantsOf(tree, project.id).length;
+  const addAgent = () => openDialog({ kind: 'agent', projectId: project.id, parentId: null });
+
+  return (
+    <>
+      <header className={styles.head}>
+        <span
+          className={`${styles.disc} ${styles.solid}`}
+          style={{ '--c': colors.fill, '--on': colors.on } as CSSProperties}
+        >
+          <Icon name={project.icon} size={24} strokeWidth={2} />
+        </span>
+        <div className={styles.headText}>
+          <div className={styles.kicker}>Projet</div>
+          <h2 className={styles.name}>{project.name}</h2>
+          <div className={styles.path}>{plural(total, 'agent', 'agents')} au total</div>
+        </div>
+      </header>
+
+      <Section>
+        <AutoField
+          id="project-name"
+          label="Nom"
+          value={project.name}
+          maxLength={LIMITS.name}
+          validate={requiredName}
+          onSave={(name) => void updateProject(project.id, { name: name.trim() })}
+        />
+        <AutoField
+          id="project-description"
+          label="Description"
+          value={project.description}
+          maxLength={LIMITS.description}
+          multiline
+          onSave={(description) => void updateProject(project.id, { description: description.trim() })}
+        />
+      </Section>
+
+      <Section title="Apparence">
+        <Field label="Couleur">
+          <Swatches value={project.color} onChange={(color) => void updateProject(project.id, { color })} />
+        </Field>
+        <Field label="Icône">
+          <IconPicker value={project.icon} onChange={(icon) => void updateProject(project.id, { icon })} />
+        </Field>
+      </Section>
+
+      <Section title="Agents" action={<MiniAdd label="Ajouter un agent" onClick={addAgent} />}>
+        {agents.length === 0 && (
+          <p className={styles.note}>
+            Aucun agent pour l’instant. Ajoutez-en un pour faire apparaître une branche.
+          </p>
+        )}
+        {agents.map((id) => (
+          <AgentRow key={id} tree={tree} id={id} onClick={() => select(id, { toggle: false })} />
+        ))}
+      </Section>
+
+      <Section>
+        <dl className={styles.facts}>
+          <dt>Créé le</dt>
+          <dd>{dateFormat.format(new Date(project.createdAt))}</dd>
+          <dt>Conversations</dt>
+          <dd>{conversations ?? '…'}</dd>
+          <dt>Statut</dt>
+          <dd>Actif</dd>
+        </dl>
+      </Section>
+
+      <Actions>
+        <Button variant="primary" icon="chat" onClick={() => openDraft(project.id, null)}>
+          Conversation
+        </Button>
+        <Button onClick={() => void archiveProject(project.id)}>Archiver</Button>
+        <Button variant="quietDanger" onClick={() => void askRemoveProject(project.id, project.name)}>
+          Supprimer…
+        </Button>
+      </Actions>
+    </>
+  );
+}
