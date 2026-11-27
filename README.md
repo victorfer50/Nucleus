@@ -1,7 +1,11 @@
 # Nucléus
 
-Application de bureau pour organiser et piloter des équipes d’agents intelligents :
-projets, agents, sous-agents et conversations, dans un espace visuel inspiré du noyau atomique.
+**Nucléus** organise vos projets de développement autour d'agents IA. Chaque projet gravite autour d'un
+noyau central, avec ses agents et sous-agents sur une profondeur illimitée. Chaque agent a ses instructions,
+son modèle et ses conversations. Les réponses viennent de Claude, via l'API Anthropic ou via Claude Code avec
+un forfait claude.ai. Toutes les données restent sur votre poste.
+
+Electron · React · TypeScript · SQLite
 
 Conception, architecture et décisions : [docs/conception.md](docs/conception.md).
 
