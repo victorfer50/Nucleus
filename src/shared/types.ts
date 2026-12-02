@@ -17,16 +17,24 @@ export interface LayoutSettings {
   rightWidth: number;
 }
 
+/** Volets repliés du panneau des conversations (les dossiers retiennent leur propre état). */
+export interface SidebarSettings {
+  pinnedCollapsed: boolean;
+  recentCollapsed: boolean;
+}
+
 /** Réglages lisibles et modifiables depuis l'interface. */
 export interface Settings {
   theme: Theme;
   layout: LayoutSettings;
+  sidebar: SidebarSettings;
 }
 export type SettingKey = keyof Settings;
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   layout: { leftOpen: true, rightOpen: true, leftWidth: 296, rightWidth: 340 },
+  sidebar: { pinnedCollapsed: false, recentCollapsed: false },
 };
 
 export interface AppInfo {
@@ -154,6 +162,8 @@ export interface Conversation {
   /** Dernière activité : ordonne les listes. */
   lastMessageAt: string;
   messageCount: number;
+  /** Dossier où la conversation est rangée ; null = non classée (volet « Récentes »). */
+  folderId: string | null;
 }
 
 export interface ConversationQuery {
@@ -161,6 +171,8 @@ export interface ConversationQuery {
   status: Conversation['status'];
   /** true : seulement les épinglées ; false : seulement les autres ; absent : toutes. */
   pinned?: boolean;
+  /** true : seulement celles rangées dans un dossier ; false : seulement les non classées ; absent : toutes. */
+  filed?: boolean;
   /** Curseur renvoyé par la page précédente. */
   cursor?: string | null;
   limit?: number;
@@ -187,6 +199,23 @@ export interface ConversationSearchResult {
   hits: ConversationSearchHit[];
   /** Vrai si d'autres résultats existent au-delà de ceux renvoyés. */
   truncated: boolean;
+}
+
+/** Dossier de conversations (commun à tous les projets, imbricable sans limite). */
+export interface Folder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  collapsed: boolean;
+  createdAt: string;
+}
+
+/** Ce que supprimer un dossier implique : rien n'est supprimé côté conversations. */
+export interface FolderRemovalImpact {
+  /** Sous-dossiers supprimés avec lui (à toute profondeur). */
+  folders: number;
+  /** Conversations qui redeviennent non classées. */
+  conversations: number;
 }
 
 export interface ConversationStats {

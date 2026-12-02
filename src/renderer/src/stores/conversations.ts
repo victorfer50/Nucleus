@@ -5,9 +5,12 @@ import type {
   ConversationScope,
   ConversationSearchResult,
   ConversationStats,
+  Folder,
   Message,
   ReplyStart,
+  SidebarSettings,
 } from '../../../shared/types';
+import { DEFAULT_SETTINGS } from '../../../shared/types';
 import { errorMessage } from '../lib/errors';
 import { useToast } from './toast';
 
@@ -33,6 +36,12 @@ interface ConversationsState {
   results: ConversationSearchResult | null;
   stats: ConversationStats;
   loading: boolean;
+  /** Dossiers (communs à tous les projets), par ordre alphabétique. */
+  folders: Folder[];
+  /** Conversations rangées dans un dossier, dans la portée choisie (vue active). */
+  filed: Conversation[];
+  /** Volets « Épinglées » et « Récentes » repliés. */
+  sidebar: SidebarSettings;
 
   /** Conversation affichée au centre (décision D6). */
   open: OpenTarget | null;
@@ -71,6 +80,15 @@ interface ConversationsState {
   handleEvent: (event: AiEvent) => void;
 
   rename: (id: string, title: string) => Promise<void>;
+  toggleSection: (section: 'pinned' | 'recent') => void;
+  createFolder: (name: string, parentId: string | null) => Promise<Folder | null>;
+  renameFolder: (id: string, name: string) => Promise<void>;
+  /** Range un dossier dans un autre (null : à la racine). */
+  moveFolder: (id: string, parentId: string | null) => Promise<void>;
+  toggleFolder: (id: string) => Promise<void>;
+  removeFolder: (id: string) => Promise<void>;
+  /** Range une conversation dans un dossier (null : la sort de son dossier), avec « Annuler ». */
+  moveConversation: (id: string, folderId: string | null) => Promise<void>;
   setPinned: (id: string, pinned: boolean) => Promise<void>;
   setArchived: (id: string, archived: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
@@ -82,6 +100,7 @@ const sameScope = (a: ConversationScope, b: ConversationScope) =>
   a.kind === b.kind && (a.kind === 'all' || a.id === (b as { id: string }).id);
 
 let request = 0;
+let sidebarLoaded = false;
 let searchTimer: number | undefined;
 /** Réponses déjà terminées (fin reçue avant le retour de la demande de lancement, en théorie). */
 const finished = new Map<string, Message>();
@@ -164,6 +183,9 @@ export const useConversations = create<ConversationsState>()((set, get) => {
     results: null,
     stats: { active: 0, archived: 0 },
     loading: false,
+    folders: [],
+    filed: [],
+    sidebar: DEFAULT_SETTINGS.sidebar,
 
     open: null,
     current: null,
@@ -201,6 +223,13 @@ export const useConversations = create<ConversationsState>()((set, get) => {
       const { scope, view, query, showAll } = get();
       const id = ++request;
       set({ loading: true });
+      if (!sidebarLoaded) {
+        sidebarLoaded = true;
+        void api()
+          .settings.get('sidebar')
+          .then((sidebar) => set({ sidebar }))
+          .catch(() => undefined);
+      }
       try {
         if (query.trim()) {
           const [results, stats] = await Promise.all([
@@ -211,7 +240,7 @@ export const useConversations = create<ConversationsState>()((set, get) => {
           return;
         }
         const active = view === 'active';
-        const [pinned, page, stats] = await Promise.all([
+        const [pinned, page, stats, folders, filed] = await Promise.all([
           active
             ? api().conversations.list({ scope, status: 'active', pinned: true, limit: 500 })
             : Promise.resolve(null),
@@ -219,13 +248,20 @@ export const useConversations = create<ConversationsState>()((set, get) => {
             scope,
             status: view,
             pinned: active ? false : undefined,
+            filed: active ? false : undefined,
             limit: showAll ? PAGE_SIZE : RECENT_COUNT,
           }),
           api().conversations.stats(scope),
+          active ? api().folders.list() : Promise.resolve(get().folders),
+          active
+            ? api().conversations.list({ scope, status: 'active', filed: true, limit: 1000 })
+            : Promise.resolve(null),
         ]);
         if (id !== request) return;
         set({
           results: null,
+          folders,
+          filed: filed?.items ?? [],
           pinned: pinned?.items ?? [],
           recent: page.items,
           recentTotal: page.total,
@@ -248,6 +284,7 @@ export const useConversations = create<ConversationsState>()((set, get) => {
           scope,
           status: view,
           pinned: view === 'active' ? false : undefined,
+          filed: view === 'active' ? false : undefined,
           cursor: nextCursor,
           limit: PAGE_SIZE,
         }),
@@ -401,6 +438,64 @@ export const useConversations = create<ConversationsState>()((set, get) => {
         };
       });
       void get().refresh();
+    },
+
+    toggleSection: (section) => {
+      const key = section === 'pinned' ? 'pinnedCollapsed' : 'recentCollapsed';
+      const sidebar = { ...get().sidebar, [key]: !get().sidebar[key] };
+      set({ sidebar });
+      void api()
+        .settings.set('sidebar', sidebar)
+        .catch(() => undefined);
+    },
+
+    createFolder: async (name, parentId) => {
+      const folder = await attempt(() => api().folders.create(name, parentId));
+      if (!folder) return null;
+      // Le dossier parent s'ouvre pour montrer le nouveau sous-dossier.
+      if (parentId && get().folders.find((f) => f.id === parentId)?.collapsed) {
+        await attempt(() => api().folders.setCollapsed(parentId, false));
+      }
+      await get().refresh();
+      return folder;
+    },
+
+    renameFolder: async (id, name) => {
+      if (await attempt(() => api().folders.rename(id, name))) await get().refresh();
+    },
+
+    moveFolder: async (id, parentId) => {
+      if (await attempt(() => api().folders.move(id, parentId))) await get().refresh();
+    },
+
+    toggleFolder: async (id) => {
+      const folder = get().folders.find((f) => f.id === id);
+      if (!folder) return;
+      const collapsed = !folder.collapsed;
+      set((s) => ({ folders: s.folders.map((f) => (f.id === id ? { ...f, collapsed } : f)) }));
+      await attempt(() => api().folders.setCollapsed(id, collapsed));
+    },
+
+    removeFolder: async (id) => {
+      const removed = await attempt(() => api().folders.remove(id));
+      if (!removed) return;
+      await get().refresh();
+      toast().show('Dossier supprimé');
+    },
+
+    moveConversation: async (id, folderId) => {
+      const before = [...get().filed, ...get().recent, ...get().pinned].find((c) => c.id === id);
+      const previous = before?.folderId ?? null;
+      if (previous === folderId) return;
+      const moved = await attempt(() => api().conversations.setFolder(id, folderId));
+      if (!moved) return;
+      patch(moved);
+      await get().refresh();
+      const name = folderId ? get().folders.find((f) => f.id === folderId)?.name : null;
+      toast().show(name ? `Rangée dans « ${name} »` : 'Retirée du dossier', {
+        label: 'Annuler',
+        run: () => void get().moveConversation(id, previous),
+      });
     },
 
     rename: async (id, title) => {

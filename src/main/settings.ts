@@ -11,6 +11,7 @@ const SETTING_SCHEMAS: { [K in SettingKey]: z.ZodType<Settings[K]> } = {
     leftWidth: z.number().int().min(220).max(560),
     rightWidth: z.number().int().min(280).max(640),
   }),
+  sidebar: z.object({ pinnedCollapsed: z.boolean(), recentCollapsed: z.boolean() }),
 };
 
 export const settingKeySchema = z.enum(Object.keys(SETTING_SCHEMAS) as [SettingKey, ...SettingKey[]]);

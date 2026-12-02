@@ -84,8 +84,9 @@ export const conversationQuerySchema: z.ZodType<ConversationQuery> = z.strictObj
   scope: conversationScopeSchema,
   status: conversationStatusSchema,
   pinned: z.boolean().optional(),
+  filed: z.boolean().optional(),
   cursor: z.string().max(200).nullable().optional(),
-  limit: z.number().int().min(1).max(500).optional(),
+  limit: z.number().int().min(1).max(1000).optional(),
 });
 
 export const messageTextSchema = z
@@ -106,3 +107,9 @@ export const conversationTitleSchema = z
   .max(LIMITS.conversationTitle);
 
 export const searchTextSchema = z.string().max(200);
+
+export const folderNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'Le nom du dossier est obligatoire.')
+  .max(LIMITS.name, 'Ce nom de dossier est trop long.');

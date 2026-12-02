@@ -58,13 +58,14 @@ test.describe('socle desktop', () => {
         'ai',
         'app',
         'conversations',
+        'folders',
         'initialTheme',
         'messages',
         'projects',
         'settings',
         'space',
       ],
-      schema: 3,
+      schema: 4,
     });
 
     // Une valeur invalide est refusée par le processus principal.
@@ -455,6 +456,91 @@ test.describe('conversations', () => {
       type: 'fluidité',
       description: `défilement : ${scroll.average.toFixed(1)} ms/image (pire ${scroll.worst.toFixed(0)} ms), ${scroll.rendered} éléments dans le DOM · recherche : ${searchMs.toFixed(0)} ms`,
     });
+    await app.close();
+  });
+});
+
+test.describe('dossiers de conversations', () => {
+  test('crée des dossiers, y range des conversations par glisser-déposer, replie les volets', async () => {
+    let { app, page } = await launch(dir);
+    const panel = page.getByRole('complementary', { name: 'Conversations' });
+    const list = page.getByTestId('conversation-list');
+    const items = list.getByTestId('conversation-item');
+    const itemNamed = (title: string) => items.filter({ hasText: title });
+    const folderNamed = (name: string) => list.getByTestId('folder').filter({ hasText: name });
+
+    await page.getByRole('button', { name: 'Charger l’exemple' }).click();
+    await expect(list.getByRole('button', { name: 'Afficher toutes les conversations (14)' })).toBeVisible();
+
+    // Nouveau dossier, puis un sous-dossier depuis son menu.
+    await panel.getByRole('button', { name: 'Nouveau dossier' }).click();
+    await list.getByRole('textbox', { name: 'Nom du dossier' }).fill('Clients');
+    await list.getByRole('textbox', { name: 'Nom du dossier' }).press('Enter');
+    await expect(folderNamed('Clients')).toBeVisible();
+    await expect(list.getByText('Glissez-y une conversation.')).toBeVisible();
+    await folderNamed('Clients').getByRole('button', { name: 'Actions pour le dossier Clients' }).click();
+    await page.getByRole('menuitem', { name: 'Nouveau sous-dossier' }).click();
+    await list.getByRole('textbox', { name: 'Nom du sous-dossier' }).fill('Acme');
+    await list.getByRole('textbox', { name: 'Nom du sous-dossier' }).press('Enter');
+    await expect(folderNamed('Acme')).toBeVisible();
+
+    // Glisser une conversation sur un dossier : elle quitte « Récentes ».
+    await itemNamed('Guide d’installation').dragTo(folderNamed('Clients'));
+    await expect(page.getByText('Rangée dans « Clients »')).toBeVisible();
+    await expect(folderNamed('Clients')).toContainText('1');
+    await expect(list.getByRole('button', { name: 'Afficher toutes les conversations (13)' })).toBeVisible();
+
+    // Au clavier : « Déplacer vers… » depuis le menu de la conversation.
+    await itemNamed('Plan de tests de bout en bout')
+      .getByRole('button', { name: 'Actions pour Plan de tests de bout en bout' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Déplacer vers…' }).click();
+    await page.getByRole('menuitem', { name: 'Acme' }).click();
+    await expect(folderNamed('Clients')).toContainText('2');
+
+    // Replier un dossier et « Récentes » : l'état est retenu au redémarrage.
+    await folderNamed('Clients')
+      .getByRole('button', { name: /^Clients/ })
+      .click();
+    await expect(itemNamed('Guide d’installation')).toBeHidden();
+    await expect(folderNamed('Acme')).toBeHidden();
+    await list.getByTestId('section-recent').click();
+    await expect(list.getByRole('button', { name: /^Afficher toutes les conversations/ })).toBeHidden();
+    await page.waitForTimeout(300);
+    await app.close();
+    ({ app, page } = await launch(dir));
+    const list2 = page.getByTestId('conversation-list');
+    await expect(list2.getByTestId('folder').filter({ hasText: 'Clients' })).toBeVisible();
+    await expect(list2.getByTestId('folder').filter({ hasText: 'Acme' })).toBeHidden();
+    await expect(list2.getByTestId('section-recent')).toHaveAttribute('aria-expanded', 'false');
+    await list2.getByTestId('section-recent').click();
+    await list2
+      .getByTestId('folder')
+      .filter({ hasText: 'Clients' })
+      .getByRole('button', { name: /^Clients/ })
+      .click();
+
+    // Glisser une conversation sur « Récentes » la sort de son dossier.
+    await list2
+      .getByTestId('conversation-item')
+      .filter({ hasText: 'Guide d’installation' })
+      .dragTo(list2.getByTestId('section-recent'));
+    await expect(page.getByText('Retirée du dossier')).toBeVisible();
+    await expect(list2.getByTestId('folder').filter({ hasText: 'Clients' })).toContainText('1');
+
+    // Supprimer le dossier : ses sous-dossiers disparaissent, pas ses conversations.
+    await list2
+      .getByTestId('folder')
+      .filter({ hasText: 'Clients' })
+      .getByRole('button', { name: 'Actions pour le dossier Clients' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Supprimer…' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('« Clients » et son sous-dossier seront supprimés.');
+    await expect(dialog).toContainText('La conversation rangée dedans n’est pas supprimée');
+    await dialog.getByRole('button', { name: 'Supprimer' }).click();
+    await expect(list2.getByTestId('folder')).toHaveCount(0);
+    await expect(list2.getByRole('button', { name: 'Afficher toutes les conversations (14)' })).toBeVisible();
     await app.close();
   });
 });

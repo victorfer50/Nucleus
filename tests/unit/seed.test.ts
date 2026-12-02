@@ -47,9 +47,10 @@ describe('jeux de données', () => {
     expect(front.config.model).toBeNull();
   });
 
+  // Jeu volumineux (10 000 conversations, 30 000 messages indexés) : plus long que la limite par défaut.
   it('génère le jeu de charge de 300 agents', () => {
     expect(loadStressData(db, 300)).toBe(true);
     expect(listProjects(db)).toHaveLength(6);
     expect(listAgents(db)).toHaveLength(300);
-  });
+  }, 30_000);
 });

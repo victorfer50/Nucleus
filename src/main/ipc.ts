@@ -29,6 +29,16 @@ import {
 } from './domain/conversations';
 import { findMessageRow } from './db/repositories/messages';
 import {
+  createFolder,
+  folderRemovalImpact,
+  listFolders,
+  moveFolder,
+  removeFolder,
+  renameFolder,
+  setConversationFolder,
+  setFolderCollapsed,
+} from './domain/folders';
+import {
   archiveProject,
   createProject,
   projectRemovalImpact,
@@ -51,6 +61,7 @@ import {
   newConversationSchema,
   newProjectSchema,
   projectPatchSchema,
+  folderNameSchema,
   searchTextSchema,
 } from './validation';
 
@@ -173,6 +184,24 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     deps.ai.generation.cancel(id);
     return removeConversation(db, id);
   });
+  handle('conversations:set-folder', z.tuple([idSchema, idSchema.nullable()]), (id, folderId) =>
+    setConversationFolder(db, id, folderId),
+  );
+
+  // Dossiers de conversations.
+  handle('folders:list', z.tuple([]), () => listFolders(db));
+  handle('folders:create', z.tuple([folderNameSchema, idSchema.nullable()]), (name, parentId) =>
+    createFolder(db, name, parentId),
+  );
+  handle('folders:rename', z.tuple([idSchema, folderNameSchema]), (id, name) => renameFolder(db, id, name));
+  handle('folders:move', z.tuple([idSchema, idSchema.nullable()]), (id, parentId) =>
+    moveFolder(db, id, parentId),
+  );
+  handle('folders:set-collapsed', z.tuple([idSchema, z.boolean()]), (id, collapsed) =>
+    setFolderCollapsed(db, id, collapsed),
+  );
+  handle('folders:removal-impact', z.tuple([idSchema]), (id) => folderRemovalImpact(db, id));
+  handle('folders:remove', z.tuple([idSchema]), (id) => removeFolder(db, id));
   handle('messages:list', z.tuple([idSchema, idSchema.nullable()]), (id, cursor) =>
     listMessages(db, id, cursor),
   );

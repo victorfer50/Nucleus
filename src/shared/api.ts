@@ -12,6 +12,8 @@ import type {
   ConversationScope,
   ConversationSearchResult,
   ConversationStats,
+  Folder,
+  FolderRemovalImpact,
   Message,
   MessagePage,
   ReplyStart,
@@ -62,6 +64,14 @@ export interface IpcContract {
   'conversations:set-pinned': { args: [id: string, pinned: boolean]; result: Conversation };
   'conversations:set-archived': { args: [id: string, archived: boolean]; result: Conversation };
   'conversations:remove': { args: [id: string]; result: { messages: number } };
+  'conversations:set-folder': { args: [id: string, folderId: string | null]; result: Conversation };
+  'folders:list': { args: []; result: Folder[] };
+  'folders:create': { args: [name: string, parentId: string | null]; result: Folder };
+  'folders:rename': { args: [id: string, name: string]; result: Folder };
+  'folders:move': { args: [id: string, parentId: string | null]; result: Folder };
+  'folders:set-collapsed': { args: [id: string, collapsed: boolean]; result: Folder };
+  'folders:removal-impact': { args: [id: string]; result: FolderRemovalImpact };
+  'folders:remove': { args: [id: string]; result: FolderRemovalImpact };
   'messages:list': { args: [conversationId: string, cursor: string | null]; result: MessagePage };
   'messages:show-version': { args: [messageId: string, offset: -1 | 1]; result: MessagePage };
   'messages:send': { args: [conversationId: string, text: string]; result: Message };
@@ -145,6 +155,20 @@ export interface NucleusApi {
     setArchived(id: string, archived: boolean): Promise<Conversation>;
     /** Définitif : la conversation et ses messages. */
     remove(id: string): Promise<{ messages: number }>;
+    /** Range la conversation dans un dossier (null : la sort de son dossier). */
+    setFolder(id: string, folderId: string | null): Promise<Conversation>;
+  };
+  folders: {
+    /** Tous les dossiers (communs à tous les projets), par ordre alphabétique. */
+    list(): Promise<Folder[]>;
+    create(name: string, parentId: string | null): Promise<Folder>;
+    rename(id: string, name: string): Promise<Folder>;
+    /** Range un dossier dans un autre (null : à la racine). */
+    move(id: string, parentId: string | null): Promise<Folder>;
+    setCollapsed(id: string, collapsed: boolean): Promise<Folder>;
+    removalImpact(id: string): Promise<FolderRemovalImpact>;
+    /** Supprime le dossier et ses sous-dossiers ; leurs conversations redeviennent non classées. */
+    remove(id: string): Promise<FolderRemovalImpact>;
   };
   messages: {
     /** Derniers messages d'une conversation ; `cursor` charge les précédents. */

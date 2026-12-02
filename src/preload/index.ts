@@ -61,6 +61,16 @@ const api: NucleusApi = {
     setPinned: (id, pinned) => invoke('conversations:set-pinned', id, pinned),
     setArchived: (id, archived) => invoke('conversations:set-archived', id, archived),
     remove: (id) => invoke('conversations:remove', id),
+    setFolder: (id, folderId) => invoke('conversations:set-folder', id, folderId),
+  },
+  folders: {
+    list: () => invoke('folders:list'),
+    create: (name, parentId) => invoke('folders:create', name, parentId),
+    rename: (id, name) => invoke('folders:rename', id, name),
+    move: (id, parentId) => invoke('folders:move', id, parentId),
+    setCollapsed: (id, collapsed) => invoke('folders:set-collapsed', id, collapsed),
+    removalImpact: (id) => invoke('folders:removal-impact', id),
+    remove: (id) => invoke('folders:remove', id),
   },
   messages: {
     list: (conversationId, cursor) => invoke('messages:list', conversationId, cursor ?? null),

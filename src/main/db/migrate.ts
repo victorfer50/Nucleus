@@ -2,6 +2,7 @@ import type { Db } from './connection';
 import init001 from './migrations/001_init.sql?raw';
 import conversationSearch002 from './migrations/002_conversation_search.sql?raw';
 import messageVersions003 from './migrations/003_message_versions.sql?raw';
+import folders004 from './migrations/004_folders.sql?raw';
 
 export interface Migration {
   version: number;
@@ -14,6 +15,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'init', sql: init001 },
   { version: 2, name: 'conversation-search', sql: conversationSearch002 },
   { version: 3, name: 'message-versions', sql: messageVersions003 },
+  { version: 4, name: 'folders', sql: folders004 },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

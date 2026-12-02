@@ -15,6 +15,7 @@ interface ConversationRow {
   updated_at: string;
   last_message_at: string | null;
   message_count: number;
+  folder_id: string | null;
 }
 
 const toConversation = (r: ConversationRow): Conversation => ({
@@ -29,11 +30,12 @@ const toConversation = (r: ConversationRow): Conversation => ({
   updatedAt: r.updated_at,
   lastMessageAt: r.last_message_at ?? r.created_at,
   messageCount: r.message_count,
+  folderId: r.folder_id,
 });
 
 const SELECT_CONVERSATIONS = `
   SELECT c.id, c.project_id, c.agent_id, c.agent_name_snapshot, c.title, c.pinned, c.status,
-         c.created_at, c.updated_at, c.last_message_at,
+         c.created_at, c.updated_at, c.last_message_at, c.folder_id,
          (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count
   FROM conversations c`;
 
@@ -227,6 +229,11 @@ export function setConversationFlags(
   return (
     db.prepare(`UPDATE conversations SET ${sets.join(', ')} WHERE id = ?`).run(...values, id).changes > 0
   );
+}
+
+/** Range la conversation dans un dossier (null : non classée). */
+export function setConversationFolderRow(db: Db, id: string, folderId: string | null): boolean {
+  return db.prepare('UPDATE conversations SET folder_id = ? WHERE id = ?').run(folderId, id).changes > 0;
 }
 
 /** Supprime la conversation ; ses messages et leur index suivent (ON DELETE CASCADE, déclencheurs FTS). */

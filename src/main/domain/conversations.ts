@@ -58,7 +58,10 @@ export function getConversation(db: Db, id: string): Conversation {
 export function listConversations(db: Db, query: ConversationQuery): ConversationPage {
   const filters = [scopeFilter(resolveScope(db, query.scope)), statusFilter(query.status)];
   if (query.pinned !== undefined) filters.push({ sql: 'c.pinned = ?', params: [query.pinned ? 1 : 0] });
-  return listConversationRows(db, filters, query.cursor ?? null, Math.min(query.limit ?? PAGE_SIZE, 500));
+  if (query.filed !== undefined) {
+    filters.push({ sql: query.filed ? 'c.folder_id IS NOT NULL' : 'c.folder_id IS NULL', params: [] });
+  }
+  return listConversationRows(db, filters, query.cursor ?? null, Math.min(query.limit ?? PAGE_SIZE, 1000));
 }
 
 export function conversationStats(db: Db, scope: ConversationScope): ConversationStats {

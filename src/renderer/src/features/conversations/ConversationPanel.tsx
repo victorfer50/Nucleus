@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { LIMITS } from '../../../../shared/catalog';
-import { HIGHLIGHT_END, HIGHLIGHT_START, type Conversation, type SpaceData } from '../../../../shared/types';
+import {
+  HIGHLIGHT_END,
+  HIGHLIGHT_START,
+  type Conversation,
+  type Folder,
+  type SpaceData,
+} from '../../../../shared/types';
 import { kindSwatch, swatch } from '../../lib/colors';
 import { relativeTime } from '../../lib/format';
 import { RECENT_COUNT, useConversations } from '../../stores/conversations';
@@ -13,15 +19,30 @@ import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
 import { VirtualList } from '../../ui/VirtualList';
 import { CORE_ID, buildTree, descendantsOf } from '../space/tree';
 import styles from './ConversationPanel.module.css';
+import { ConversationMoveItems, FolderRow, NewFolderRow, SectionHeader, endDrag, startDrag } from './folders';
 import { SEARCH_INPUT_ID } from './search';
 
 type Row =
-  | { kind: 'header'; key: string; label: string }
-  | { kind: 'conversation'; key: string; conversation: Conversation; excerpt: string | null }
+  | { kind: 'header'; key: string; label: string; section?: 'pinned' | 'recent'; collapsed?: boolean }
+  | { kind: 'folder'; key: string; folder: Folder; depth: number; count: number }
+  | { kind: 'new-folder'; key: string; parentId: string | null; depth: number }
+  | { kind: 'conversation'; key: string; conversation: Conversation; excerpt: string | null; depth: number }
   | { kind: 'more'; key: string; label: string; onClick: () => void }
-  | { kind: 'note'; key: string; text: string };
+  | { kind: 'note'; key: string; text: string }
+  | { kind: 'hint'; key: string; text: string; depth: number };
 
-const HEIGHTS: Record<Row['kind'], number> = { header: 34, conversation: 56, more: 52, note: 64 };
+/** Dossier en cours de création (null : à la racine). */
+type Creating = { parentId: string | null } | null;
+
+const HEIGHTS: Record<Row['kind'], number> = {
+  header: 34,
+  folder: 36,
+  'new-folder': 48,
+  conversation: 56,
+  more: 52,
+  note: 64,
+  hint: 30,
+};
 const heightOf = (row: Row) => (row.kind === 'conversation' && row.excerpt ? 78 : HEIGHTS[row.kind]);
 const keyOf = (row: Row) => row.key;
 
@@ -55,7 +76,9 @@ export function ConversationPanel() {
       ? { projectId: node.id, agentId: null, name: node.project.name }
       : { projectId: node.agent.projectId, agentId: node.id, name: node.agent.name };
 
-  const rows = useMemo(() => buildRows(conv, scope.name), [conv, scope.name]);
+  const [creating, setCreating] = useState<Creating>(null);
+  const rows = useMemo(() => buildRows(conv, scope.name, creating), [conv, scope.name, creating]);
+  const canCreateFolder = conv.view === 'active' && !conv.query.trim();
   const loadMore = conv.loadMore;
   const onEndReached = useCallback(() => void loadMore(), [loadMore]);
 
@@ -74,6 +97,18 @@ export function ConversationPanel() {
         >
           Nouvelle
         </Button>
+        <button
+          type="button"
+          className={styles.iconButton}
+          aria-label="Nouveau dossier"
+          title={
+            canCreateFolder ? 'Nouveau dossier' : 'Les dossiers se gèrent dans les conversations actives'
+          }
+          disabled={!canCreateFolder}
+          onClick={() => setCreating({ parentId: null })}
+        >
+          <Icon name="folderPlus" size={18} />
+        </button>
       </div>
       <div className={styles.scope} data-testid="conversation-scope">
         <span className={styles.scopeDot} style={{ background: scope.color }} />
@@ -122,7 +157,14 @@ export function ConversationPanel() {
           label="Liste des conversations"
           testId="conversation-list"
           onEndReached={onEndReached}
-          render={(row) => <RowView row={row} data={data} />}
+          render={(row) => (
+            <RowView
+              row={row}
+              data={data}
+              onCreateFolder={(parentId) => setCreating({ parentId })}
+              onCreated={() => setCreating(null)}
+            />
+          )}
         />
       )}
       <div className={styles.foot}>
@@ -141,13 +183,18 @@ export function ConversationPanel() {
   );
 }
 
-function buildRows(conv: ReturnType<typeof useConversations.getState>, scopeName: string): Row[] {
+function buildRows(
+  conv: ReturnType<typeof useConversations.getState>,
+  scopeName: string,
+  creating: Creating,
+): Row[] {
   const rows: Row[] = [];
-  const item = (c: Conversation, excerpt: string | null = null): Row => ({
+  const item = (c: Conversation, excerpt: string | null = null, depth = 0): Row => ({
     kind: 'conversation',
     key: c.id,
     conversation: c,
     excerpt,
+    depth,
   });
 
   if (conv.query.trim() && conv.results) {
@@ -171,16 +218,33 @@ function buildRows(conv: ReturnType<typeof useConversations.getState>, scopeName
     return rows;
   }
 
-  if (conv.view === 'active' && conv.pinned.length) {
-    rows.push({ kind: 'header', key: 'h-pinned', label: 'Épinglées' });
-    for (const c of conv.pinned) rows.push(item(c));
+  const active = conv.view === 'active';
+  if (active && conv.pinned.length) {
+    const collapsed = conv.sidebar.pinnedCollapsed;
+    rows.push({ kind: 'header', key: 'h-pinned', label: 'Épinglées', section: 'pinned', collapsed });
+    if (!collapsed) for (const c of conv.pinned) rows.push(item(c));
   }
-  if (conv.recent.length) {
-    const label = conv.view === 'archived' ? 'Archivées' : conv.showAll ? 'Toutes' : 'Récentes';
-    rows.push({ kind: 'header', key: 'h-recent', label });
-    for (const c of conv.recent) rows.push(item(c));
+
+  if (active) addFolders(rows, conv.folders, conv.filed, creating, item);
+
+  const showRecent = conv.recent.length > 0 || (active && conv.folders.length > 0);
+  const collapsed = active && conv.sidebar.recentCollapsed;
+  if (showRecent) {
+    const label = !active ? 'Archivées' : conv.showAll ? 'Toutes' : 'Récentes';
+    rows.push({ kind: 'header', key: 'h-recent', label, section: active ? 'recent' : undefined, collapsed });
+    if (!collapsed) {
+      for (const c of conv.recent) rows.push(item(c));
+      if (conv.recent.length === 0) {
+        rows.push({
+          kind: 'hint',
+          key: 'recent-empty',
+          text: 'Toutes les conversations sont rangées.',
+          depth: 0,
+        });
+      }
+    }
   }
-  if (conv.recentTotal > RECENT_COUNT) {
+  if (!collapsed && conv.recentTotal > RECENT_COUNT) {
     rows.push(
       conv.showAll
         ? { kind: 'more', key: 'more', label: 'Réduire la liste', onClick: () => conv.setShowAll(false) }
@@ -208,10 +272,90 @@ function buildRows(conv: ReturnType<typeof useConversations.getState>, scopeName
   return rows;
 }
 
-function RowView({ row, data }: { row: Row; data: SpaceData }) {
+/** Arbre des dossiers : sous-dossiers d'abord, puis conversations, chacun replié ou non. */
+function addFolders(
+  rows: Row[],
+  folders: Folder[],
+  filed: Conversation[],
+  creating: Creating,
+  item: (c: Conversation, excerpt: string | null, depth: number) => Row,
+): void {
+  const children = new Map<string | null, Folder[]>();
+  for (const f of folders) {
+    const list = children.get(f.parentId) ?? [];
+    list.push(f);
+    children.set(f.parentId, list);
+  }
+  const inFolder = new Map<string, Conversation[]>();
+  for (const c of filed) {
+    if (!c.folderId) continue;
+    const list = inFolder.get(c.folderId) ?? [];
+    list.push(c);
+    inFolder.set(c.folderId, list);
+  }
+  const totals = new Map<string, number>();
+  const total = (id: string): number => {
+    const known = totals.get(id);
+    if (known !== undefined) return known;
+    const n =
+      (inFolder.get(id)?.length ?? 0) + (children.get(id) ?? []).reduce((sum, f) => sum + total(f.id), 0);
+    totals.set(id, n);
+    return n;
+  };
+  const newRow = (parentId: string | null, depth: number): Row => ({
+    kind: 'new-folder',
+    key: `new-${parentId ?? 'root'}`,
+    parentId,
+    depth,
+  });
+
+  const visit = (folder: Folder, depth: number) => {
+    rows.push({ kind: 'folder', key: `f-${folder.id}`, folder, depth, count: total(folder.id) });
+    if (folder.collapsed) return;
+    const subfolders = children.get(folder.id) ?? [];
+    const conversations = inFolder.get(folder.id) ?? [];
+    if (creating?.parentId === folder.id) rows.push(newRow(folder.id, depth + 1));
+    for (const sub of subfolders) visit(sub, depth + 1);
+    for (const c of conversations) rows.push(item(c, null, depth + 1));
+    if (!subfolders.length && !conversations.length && creating?.parentId !== folder.id) {
+      rows.push({
+        kind: 'hint',
+        key: `empty-${folder.id}`,
+        text: 'Glissez-y une conversation.',
+        depth: depth + 1,
+      });
+    }
+  };
+  if (creating?.parentId === null) rows.push(newRow(null, 0));
+  for (const root of children.get(null) ?? []) visit(root, 0);
+}
+
+function RowView({
+  row,
+  data,
+  onCreateFolder,
+  onCreated,
+}: {
+  row: Row;
+  data: SpaceData;
+  onCreateFolder: (parentId: string) => void;
+  onCreated: () => void;
+}) {
   switch (row.kind) {
     case 'header':
-      return <div className={styles.section}>{row.label}</div>;
+      return <SectionHeader label={row.label} section={row.section} collapsed={row.collapsed} />;
+    case 'folder':
+      return (
+        <FolderRow folder={row.folder} depth={row.depth} count={row.count} onCreateSub={onCreateFolder} />
+      );
+    case 'new-folder':
+      return <NewFolderRow parentId={row.parentId} depth={row.depth} onDone={onCreated} />;
+    case 'hint':
+      return (
+        <p className={`${styles.hint} ${styles.indented}`} style={{ '--depth': row.depth } as CSSProperties}>
+          {row.text}
+        </p>
+      );
     case 'more':
       return (
         <button type="button" className={styles.more} onClick={row.onClick}>
@@ -221,7 +365,14 @@ function RowView({ row, data }: { row: Row; data: SpaceData }) {
     case 'note':
       return <p className={styles.note}>{row.text}</p>;
     case 'conversation':
-      return <ConversationItem conversation={row.conversation} excerpt={row.excerpt} data={data} />;
+      return (
+        <ConversationItem
+          conversation={row.conversation}
+          excerpt={row.excerpt}
+          data={data}
+          depth={row.depth}
+        />
+      );
   }
 }
 
@@ -237,16 +388,20 @@ function ConversationItem({
   conversation: c,
   excerpt,
   data,
+  depth,
 }: {
   conversation: Conversation;
   excerpt: string | null;
   data: SpaceData;
+  /** Profondeur dans l'arbre des dossiers (0 hors dossier). */
+  depth: number;
 }) {
   const theme = useTheme((s) => s.theme);
   const scope = useConversations((s) => s.scope);
   const open = useConversations((s) => s.open);
-  const { openConversation, rename, setPinned, setArchived } = useConversations.getState();
+  const { openConversation, rename, setPinned, setArchived, moveConversation } = useConversations.getState();
   const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const [menuView, setMenuView] = useState<'main' | 'move'>('main');
   const [renaming, setRenaming] = useState(false);
 
   const project = data.projects.find((p) => p.id === c.projectId);
@@ -256,7 +411,10 @@ function ConversationItem({
     relativeTime(c.lastMessageAt),
   ].join(' · ');
   const current = open?.kind === 'conversation' && open.id === c.id;
-  const closeMenu = useCallback(() => setMenu(null), []);
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    setMenuView('main');
+  }, []);
 
   if (renaming) {
     return (
@@ -273,7 +431,11 @@ function ConversationItem({
   return (
     <div
       className={`${styles.item} ${current ? styles.current : ''} ${menu ? styles.menuOpen : ''}`}
+      style={{ '--depth': depth } as CSSProperties}
       data-testid="conversation-item"
+      draggable={c.status === 'active'}
+      onDragStart={(e) => startDrag(e, { kind: 'conversation', id: c.id, from: c.folderId }, c.title)}
+      onDragEnd={endDrag}
     >
       <button
         type="button"
@@ -308,12 +470,27 @@ function ConversationItem({
         aria-label={`Actions pour ${c.title}`}
         aria-haspopup="menu"
         aria-expanded={!!menu}
-        onClick={(e) => setMenu(menu ? null : e.currentTarget)}
+        onClick={(e) => (menu ? closeMenu() : setMenu(e.currentTarget))}
       >
         <Icon name="more" size={18} strokeWidth={3} />
       </button>
-      {menu && (
-        <Menu anchor={menu} label="Actions de la conversation" onClose={closeMenu}>
+      {menu && menuView === 'move' && (
+        <Menu key="move" anchor={menu} label="Déplacer la conversation vers" onClose={closeMenu}>
+          <MenuItem icon="back" onSelect={() => setMenuView('main')}>
+            Retour
+          </MenuItem>
+          <MenuSeparator />
+          <ConversationMoveItems
+            folderId={c.folderId}
+            onMove={(folderId) => {
+              closeMenu();
+              void moveConversation(c.id, folderId);
+            }}
+          />
+        </Menu>
+      )}
+      {menu && menuView === 'main' && (
+        <Menu key="main" anchor={menu} label="Actions de la conversation" onClose={closeMenu}>
           <MenuItem
             icon="chat"
             onSelect={() => {
@@ -341,6 +518,11 @@ function ConversationItem({
               }}
             >
               {c.pinned ? 'Désépingler' : 'Épingler'}
+            </MenuItem>
+          )}
+          {c.status === 'active' && (
+            <MenuItem icon="folder" onSelect={() => setMenuView('move')}>
+              Déplacer vers…
             </MenuItem>
           )}
           <MenuItem
