@@ -1,8 +1,21 @@
-import { clipboard, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import {
+  app,
+  clipboard,
+  dialog,
+  ipcMain,
+  shell as electronShell,
+  type BrowserWindow,
+  type IpcMainInvokeEvent,
+  type OpenDialogOptions,
+  type SaveDialogOptions,
+} from 'electron';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
 import type { IpcChannel, IpcContract, IpcResult } from '../shared/api';
-import { AI_ENGINES, type AppInfo, type SpaceData, type Theme } from '../shared/types';
+import { AI_ENGINES, type AppInfo, type SettingKey, type Settings, type SpaceData } from '../shared/types';
 import type { AiService } from './ai/service';
+import type { IntegrationService } from './integrations/service';
 import type { Db } from './db/connection';
 import { UserError } from './errors';
 import {
@@ -28,6 +41,20 @@ import {
   showMessageVersion,
 } from './domain/conversations';
 import { findMessageRow } from './db/repositories/messages';
+import { backupDatabase, listBackups } from './db/backup';
+import { LATEST_SCHEMA_VERSION } from './db/migrate';
+import { checkNucleusDatabase, listBackupInfos, schedulePendingAction } from './data';
+import {
+  createAgentType,
+  listAgentTypes,
+  removeAgentType,
+  reorderAgentTypes,
+  updateAgentType,
+} from './domain/agentTypes';
+import { conversationMarkdown, markdownFileName } from './domain/export';
+import { appendLog } from './logger';
+import type { Shell } from './shell';
+import { SOUND_EXTENSIONS, importSound, readSound, removeSound } from './sound';
 import {
   createFolder,
   folderRemovalImpact,
@@ -51,6 +78,8 @@ import { settingKeySchema, type SettingsStore } from './settings';
 import {
   agentConfigPatchSchema,
   agentPatchSchema,
+  agentTypeOrderSchema,
+  agentTypePatchSchema,
   conversationQuerySchema,
   conversationScopeSchema,
   conversationStatusSchema,
@@ -58,12 +87,17 @@ import {
   idSchema,
   messageTextSchema,
   newAgentSchema,
+  newAgentTypeSchema,
   newConversationSchema,
   newProjectSchema,
   projectPatchSchema,
   folderNameSchema,
   searchTextSchema,
+  usageFilterSchema,
+  integrationInputSchema,
+  newTicketSourceSchema,
 } from './validation';
+import { buildUsageReport, usageCsv, usageCsvFileName } from './domain/usage';
 
 type Result<C extends IpcChannel> = IpcContract[C]['result'] | Promise<IpcContract[C]['result']>;
 
@@ -76,8 +110,18 @@ export interface IpcDependencies {
   loadExample: () => SpaceData;
   /** Copie de la base avant une suppression définitive. */
   backupBeforeDelete: () => Promise<unknown>;
-  onThemeChange: (theme: Theme) => void;
+  /** Applique un réglage (fenêtre, raccourci…) avant son enregistrement ; peut le refuser. */
+  applySetting: (key: SettingKey, value: Settings[SettingKey]) => void;
   ai: AiService;
+  integrations: IntegrationService;
+  shell: Shell;
+  dataDir: string;
+  backupDir: string;
+  logFile: string;
+  /** Fenêtre parente des boîtes de dialogue (choix de fichiers). */
+  getWindow: () => BrowserWindow | null;
+  /** Redémarre Nucléus (restauration, import, effacement). */
+  relaunch: () => void;
 }
 
 /**
@@ -127,8 +171,89 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   handle('settings:get', z.tuple([settingKeySchema]), (key) => deps.settings.get(key));
 
   handle('settings:set', z.tuple([settingKeySchema, z.unknown()]), (key, value) => {
-    const saved = deps.settings.set(key, value);
-    if (key === 'theme') deps.onThemeChange(saved as Theme);
+    const valid = deps.settings.parse(key, value);
+    deps.applySetting(key, valid);
+    deps.settings.set(key, valid);
+  });
+
+  // Boîtes de dialogue de fichiers, rattachées à la fenêtre principale.
+  const openFile = async (options: OpenDialogOptions): Promise<string | null> => {
+    const win = deps.getWindow();
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  };
+  const saveFile = async (options: SaveDialogOptions): Promise<string | null> => {
+    const win = deps.getWindow();
+    const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    return result.canceled ? null : (result.filePath ?? null);
+  };
+  const openPath = async (target: string) => {
+    const error = await electronShell.openPath(target);
+    if (error) throw new UserError(`Impossible d’ouvrir « ${target} » : ${error}`);
+  };
+
+  // Réglages › Général et Données.
+  handle('app:get-open-at-login', z.tuple([]), () => deps.shell.openAtLogin());
+  handle('app:set-open-at-login', z.tuple([z.boolean()]), (enabled) => deps.shell.setOpenAtLogin(enabled));
+  handle('app:open-data-folder', z.tuple([]), () => openPath(deps.dataDir));
+  handle('app:open-log', z.tuple([]), () => {
+    appendLog(deps.logFile, 'INFO', ['Journal ouvert depuis les réglages']);
+    return openPath(deps.logFile);
+  });
+
+  handle('sound:import', z.tuple([]), async () => {
+    const file = await openFile({
+      title: 'Choisir le son de fin de réponse',
+      properties: ['openFile'],
+      filters: [{ name: 'Sons', extensions: SOUND_EXTENSIONS }],
+    });
+    return file ? importSound(db, deps.dataDir, file) : null;
+  });
+  handle('sound:get', z.tuple([]), () => readSound(db, deps.dataDir));
+  handle('sound:remove', z.tuple([]), () => removeSound(db, deps.dataDir));
+
+  const keep = () => deps.settings.get('data').backupKeep;
+  handle('data:list-backups', z.tuple([]), () => listBackupInfos(deps.backupDir));
+  handle('data:backup-now', z.tuple([]), async () => {
+    await backupDatabase(db, deps.backupDir, 'manual', new Date(), keep());
+    return listBackupInfos(deps.backupDir);
+  });
+  handle('data:restore', z.tuple([z.string().max(120)]), (name) => {
+    if (!listBackups(deps.backupDir).some((b) => b.name === name)) {
+      throw new UserError('Cette sauvegarde n’existe plus.');
+    }
+    const file = join(deps.backupDir, name);
+    checkNucleusDatabase(file, LATEST_SCHEMA_VERSION);
+    schedulePendingAction(deps.dataDir, { kind: 'restore', source: file });
+    deps.relaunch();
+  });
+  handle('data:export', z.tuple([]), async () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const file = await saveFile({
+      title: 'Exporter toutes les données de Nucléus',
+      defaultPath: join(app.getPath('documents'), `Nucleus-${stamp}.db`),
+      filters: [{ name: 'Base de données Nucléus', extensions: ['db'] }],
+    });
+    if (!file) return null;
+    await db.backup(file);
+    return file;
+  });
+  handle('data:import', z.tuple([]), async () => {
+    const file = await openFile({
+      title: 'Importer des données Nucléus',
+      properties: ['openFile'],
+      filters: [{ name: 'Base de données Nucléus', extensions: ['db'] }],
+    });
+    if (!file) return false;
+    checkNucleusDatabase(file, LATEST_SCHEMA_VERSION);
+    schedulePendingAction(deps.dataDir, { kind: 'restore', source: file });
+    deps.relaunch();
+    return true;
+  });
+  handle('data:erase', z.tuple([z.string().max(40)]), (confirmation) => {
+    if (confirmation !== 'EFFACER') throw new UserError('Tapez EFFACER pour confirmer.');
+    schedulePendingAction(deps.dataDir, { kind: 'erase' });
+    deps.relaunch();
   });
 
   handle('space:get', z.tuple([]), () => deps.getSpace());
@@ -150,7 +275,14 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   });
 
   // Agents et sous-agents
-  handle('agents:create', z.tuple([newAgentSchema]), (input) => createAgent(db, input));
+  handle('agents:create', z.tuple([newAgentSchema]), (input) => {
+    const ai = deps.settings.get('ai');
+    return createAgent(db, input, {
+      model: ai.defaultModel,
+      effort: ai.defaultEffort,
+      maxTokens: ai.defaultMaxTokens,
+    });
+  });
   handle('agents:update', z.tuple([idSchema, agentPatchSchema]), (id, patch) => updateAgent(db, id, patch));
   handle('agents:configure', z.tuple([idSchema, agentConfigPatchSchema]), (id, patch) =>
     configureAgent(db, id, patch),
@@ -160,6 +292,47 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   );
   handle('agents:removal-impact', z.tuple([idSchema]), (id) => agentRemovalImpact(db, id));
   handle('agents:remove', z.tuple([idSchema]), (id) => removeAgent(db, id));
+
+  // Types d'agent
+  handle('agentTypes:list', z.tuple([]), () => listAgentTypes(db));
+  handle('agentTypes:create', z.tuple([newAgentTypeSchema]), (input) => createAgentType(db, input));
+  handle('agentTypes:update', z.tuple([idSchema, agentTypePatchSchema]), (id, patch) =>
+    updateAgentType(db, id, patch),
+  );
+  handle('agentTypes:reorder', z.tuple([agentTypeOrderSchema]), (ids) => reorderAgentTypes(db, ids));
+  handle('agentTypes:remove', z.tuple([idSchema]), (id) => removeAgentType(db, id));
+
+  // Consommation : rapport de la page et export de toutes les requêtes de la période filtrée.
+  handle('usage:report', z.tuple([usageFilterSchema]), (filter) => buildUsageReport(db, filter));
+
+  // Intégrations de tickets : les jetons restent dans ce processus, chiffrés.
+  const integrations = deps.integrations;
+  handle('integrations:list', z.tuple([]), () => integrations.list());
+  handle('integrations:save', z.tuple([idSchema.nullable(), integrationInputSchema]), (id, input) =>
+    integrations.save(id, input),
+  );
+  handle('integrations:test', z.tuple([idSchema]), (id) => integrations.test(id));
+  handle('integrations:remove', z.tuple([idSchema]), (id) => integrations.remove(id));
+  handle('integrations:remote-projects', z.tuple([idSchema]), (id) => integrations.remoteProjects(id));
+  handle('tickets:sources', z.tuple([idSchema]), (projectId) => integrations.sources(projectId));
+  handle('tickets:link', z.tuple([newTicketSourceSchema]), (input) => integrations.link(input));
+  handle('tickets:unlink', z.tuple([idSchema]), (sourceId) => integrations.unlink(sourceId));
+  handle('tickets:sync', z.tuple([idSchema]), (projectId) => integrations.sync(projectId));
+  handle('tickets:list', z.tuple([idSchema]), (projectId) => integrations.tickets(projectId));
+  handle('tickets:get', z.tuple([idSchema]), (id) => integrations.ticket(id));
+  handle('tickets:open', z.tuple([z.string().max(2000)]), async (url) => {
+    await electronShell.openExternal(integrations.openableUrl(url));
+  });
+  handle('usage:export-csv', z.tuple([usageFilterSchema]), async (filter) => {
+    const file = await saveFile({
+      title: 'Exporter la consommation en CSV',
+      defaultPath: join(app.getPath('documents'), usageCsvFileName()),
+      filters: [{ name: 'CSV (tableur)', extensions: ['csv'] }],
+    });
+    if (!file) return null;
+    writeFileSync(file, usageCsv(db, filter), 'utf8');
+    return file;
+  });
 
   // Conversations et messages
   handle('conversations:list', z.tuple([conversationQuerySchema]), (query) => listConversations(db, query));
@@ -187,6 +360,17 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   handle('conversations:set-folder', z.tuple([idSchema, idSchema.nullable()]), (id, folderId) =>
     setConversationFolder(db, id, folderId),
   );
+  handle('conversations:export-markdown', z.tuple([idSchema]), async (id) => {
+    const conversation = getConversation(db, id);
+    const file = await saveFile({
+      title: 'Exporter la conversation en Markdown',
+      defaultPath: join(app.getPath('documents'), markdownFileName(conversation.title)),
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+    });
+    if (!file) return null;
+    writeFileSync(file, conversationMarkdown(db, id), 'utf8');
+    return file;
+  });
 
   // Dossiers de conversations.
   handle('folders:list', z.tuple([]), () => listFolders(db));
@@ -229,6 +413,15 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   handle('ai:remove-key', z.tuple([]), () => deps.ai.removeKey());
   handle('ai:set-engine', z.tuple([z.enum(AI_ENGINES)]), (engine) => deps.ai.setEngine(engine));
   handle('ai:test', z.tuple([]), () => deps.ai.test());
+  handle('ai:choose-claude-code', z.tuple([]), async () => {
+    const file = await openFile({
+      title: 'Choisir le programme Claude Code',
+      properties: ['openFile'],
+      filters: process.platform === 'win32' ? [{ name: 'Claude Code', extensions: ['exe'] }] : [],
+    });
+    return file ? deps.ai.setClaudeCodePath(file) : null;
+  });
+  handle('ai:reset-claude-code', z.tuple([]), () => deps.ai.setClaudeCodePath(null));
   handle('ai:reply', z.tuple([idSchema]), (id) => deps.ai.generation.start(id));
   handle('ai:regenerate', z.tuple([idSchema]), (id) => deps.ai.generation.regenerate(id));
   handle('ai:edit', z.tuple([idSchema, messageTextSchema]), (id, text) => deps.ai.generation.edit(id, text));

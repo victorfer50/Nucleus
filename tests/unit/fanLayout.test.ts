@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentKind } from '../../src/shared/catalog';
 import type { Agent, Project, SpaceData } from '../../src/shared/types';
 import {
   computeFanLayout,
@@ -32,13 +31,7 @@ function project(id: string, position: number, status: Project['status'] = 'acti
   };
 }
 
-function agent(
-  id: string,
-  projectId: string,
-  parentId: string | null,
-  position = 0,
-  kind: AgentKind = 'dev',
-): Agent {
+function agent(id: string, projectId: string, parentId: string | null, position = 0, kind = 'dev'): Agent {
   return {
     id,
     projectId,
@@ -76,6 +69,7 @@ function sample(): SpaceData {
       agent('b1', 'p2', null),
       agent('c1', 'p3', null),
     ],
+    agentTypes: [],
   };
 }
 
@@ -83,6 +77,7 @@ function bigProject(children: number): SpaceData {
   return {
     projects: [project('p1', 0), project('p2', 1), project('p3', 2), project('p4', 3)],
     agents: Array.from({ length: children }, (_, i) => agent(`a${i}`, 'p1', null, i)),
+    agentTypes: [],
   };
 }
 

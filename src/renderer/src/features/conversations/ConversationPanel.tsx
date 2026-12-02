@@ -7,9 +7,13 @@ import {
   type Folder,
   type SpaceData,
 } from '../../../../shared/types';
-import { kindSwatch, swatch } from '../../lib/colors';
+import { typeLookup } from '../../lib/agentTypes';
+import { swatch, typeSwatch } from '../../lib/colors';
 import { relativeTime } from '../../lib/format';
-import { RECENT_COUNT, useConversations } from '../../stores/conversations';
+import { errorMessage } from '../../lib/errors';
+import { useConversations } from '../../stores/conversations';
+import { useSettings } from '../../stores/settings';
+import { useToast } from '../../stores/toast';
 import { useDialogs } from '../../stores/dialogs';
 import { useSpace } from '../../stores/space';
 import { useTheme } from '../../stores/theme';
@@ -43,7 +47,9 @@ const HEIGHTS: Record<Row['kind'], number> = {
   note: 64,
   hint: 30,
 };
-const heightOf = (row: Row) => (row.kind === 'conversation' && row.excerpt ? 78 : HEIGHTS[row.kind]);
+/** Hauteur d'une ligne ; en densité compacte, une conversation tient sur une ligne. */
+const heightOf = (compact: boolean) => (row: Row) =>
+  row.kind === 'conversation' ? (row.excerpt ? 78 : compact ? 40 : 56) : HEIGHTS[row.kind];
 const keyOf = (row: Row) => row.key;
 
 /**
@@ -66,7 +72,7 @@ export function ConversationPanel() {
       : {
           kicker: tree && descendantsOf(tree, node.id).length ? 'Agent et sous-agents' : 'Agent',
           name: node.agent.name,
-          color: kindSwatch(node.agent.kind, theme).fill,
+          color: typeSwatch(typeLookup(data?.agentTypes ?? [])(node.agent.kind), theme).fill,
         };
 
   // Nouvelle conversation avec le projet ou l'agent sélectionné.
@@ -77,7 +83,13 @@ export function ConversationPanel() {
       : { projectId: node.agent.projectId, agentId: node.id, name: node.agent.name };
 
   const [creating, setCreating] = useState<Creating>(null);
-  const rows = useMemo(() => buildRows(conv, scope.name, creating), [conv, scope.name, creating]);
+  const recentCount = useSettings((s) => s.conversations.recentCount);
+  const compact = useSettings((s) => s.appearance.density === 'compact');
+  const rows = useMemo(
+    () => buildRows(conv, scope.name, creating, recentCount),
+    [conv, scope.name, creating, recentCount],
+  );
+  const rowHeight = useMemo(() => heightOf(compact), [compact]);
   const canCreateFolder = conv.view === 'active' && !conv.query.trim();
   const loadMore = conv.loadMore;
   const onEndReached = useCallback(() => void loadMore(), [loadMore]);
@@ -151,7 +163,7 @@ export function ConversationPanel() {
       {data && (
         <VirtualList
           items={rows}
-          heightOf={heightOf}
+          heightOf={rowHeight}
           keyOf={keyOf}
           className={styles.list}
           label="Liste des conversations"
@@ -187,6 +199,7 @@ function buildRows(
   conv: ReturnType<typeof useConversations.getState>,
   scopeName: string,
   creating: Creating,
+  recentCount: number,
 ): Row[] {
   const rows: Row[] = [];
   const item = (c: Conversation, excerpt: string | null = null, depth = 0): Row => ({
@@ -244,7 +257,7 @@ function buildRows(
       }
     }
   }
-  if (!collapsed && conv.recentTotal > RECENT_COUNT) {
+  if (!collapsed && conv.recentTotal > recentCount) {
     rows.push(
       conv.showAll
         ? { kind: 'more', key: 'more', label: 'Réduire la liste', onClick: () => conv.setShowAll(false) }
@@ -526,6 +539,15 @@ function ConversationItem({
             </MenuItem>
           )}
           <MenuItem
+            icon="book"
+            onSelect={() => {
+              closeMenu();
+              void exportMarkdown(c.id);
+            }}
+          >
+            Exporter en Markdown
+          </MenuItem>
+          <MenuItem
             icon="archive"
             onSelect={() => {
               closeMenu();
@@ -549,6 +571,16 @@ function ConversationItem({
       )}
     </div>
   );
+}
+
+/** Exporte le fil affiché d'une conversation dans un fichier Markdown choisi. */
+async function exportMarkdown(id: string): Promise<void> {
+  try {
+    const file = await window.nucleus.conversations.exportMarkdown(id);
+    if (file) useToast.getState().show(`Conversation exportée : ${file}`);
+  } catch (e) {
+    useToast.getState().error(errorMessage(e));
+  }
 }
 
 export function askRemoveConversation(c: Conversation): void {

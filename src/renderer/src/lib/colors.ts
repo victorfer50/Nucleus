@@ -1,5 +1,5 @@
-import { AGENT_KINDS, PALETTE, type AgentKind, type ColorKey } from '../../../shared/catalog';
-import type { Theme } from '../../../shared/types';
+import { PALETTE, type ColorKey } from '../../../shared/catalog';
+import type { AgentType, Theme } from '../../../shared/types';
 
 export interface Swatch {
   /** Couleur de remplissage (particule pleine, étincelle). */
@@ -15,6 +15,7 @@ export function swatch(key: ColorKey, theme: Theme): Swatch {
   return { fill: c.hex, ink: theme === 'light' ? c.deep : c.hex, on: c.on };
 }
 
-export function kindSwatch(kind: AgentKind, theme: Theme): Swatch {
-  return swatch(AGENT_KINDS[kind].color, theme);
+/** Couleurs d'un type d'agent. */
+export function typeSwatch(type: Pick<AgentType, 'color'>, theme: Theme): Swatch {
+  return swatch(type.color, theme);
 }

@@ -13,7 +13,15 @@ import {
 } from '../db/repositories/messages';
 import { ConversationError, MESSAGE_PAGE_SIZE } from '../domain/conversations';
 import { NotFoundError } from '../domain/projects';
-import { buildReplyContext, hasThinking, replySetup, stripThinking, type ReplyContext } from './context';
+import {
+  buildReplyContext,
+  hasThinking,
+  replySetup,
+  stripThinking,
+  type ReplyContext,
+  type ReplyOptions,
+} from './context';
+import { metered } from './metered';
 import { ProviderError, type ChatProvider, type ChatResult } from './provider';
 
 /** Ce qui est demandé : répondre au fil affiché, recommencer une réponse, ou modifier un message. */
@@ -40,6 +48,10 @@ export interface GenerationDeps {
   emit: (event: AiEvent) => void;
   /** Intervalle de regroupement des morceaux de texte envoyés à l'interface. */
   flushMs?: number;
+  /** Réglages › IA lus à chaque réponse (instructions communes, modèle de projet, nouvelle tentative). */
+  options?: () => ReplyOptions & { autoRetry?: boolean };
+  /** Attente avant la nouvelle tentative automatique (tests : plus court). */
+  retryDelayMs?: number;
 }
 
 interface Active {
@@ -109,14 +121,40 @@ export class GenerationManager {
     };
   }
 
+  /**
+   * Rédige la réponse ; après une panne passagère survenue avant tout texte, réessaie une fois
+   * (Réglages › IA › Nouvelle tentative automatique).
+   */
+  private async streamWithRetry(
+    provider: ChatProvider,
+    context: ReplyContext,
+    handlers: Parameters<ChatProvider['stream']>[1],
+    signal: AbortSignal,
+    nothingYet: () => boolean,
+  ): Promise<ChatResult> {
+    try {
+      return await provider.stream(context.request, handlers, signal);
+    } catch (error) {
+      const retry =
+        (this.deps.options?.().autoRetry ?? false) &&
+        error instanceof ProviderError &&
+        TRANSIENT.has(error.kind) &&
+        nothingYet();
+      if (!retry) throw error;
+      await sleep(this.deps.retryDelayMs ?? 2000, signal);
+      return provider.stream(context.request, handlers, signal);
+    }
+  }
+
   /** Vérifie, insère (version modifiée, réponse en cours) puis lance la rédaction. */
   private async launch(launch: Launch): Promise<ReplyStart> {
     const { db } = this.deps;
     // Vérifications lisibles d'abord (agent en pause, rien à répondre…), puis le fournisseur (clé) :
     // rien n'est enregistré si la réponse ne peut pas être lancée.
     const first = this.plan(launch);
-    if (first.edit) replySetup(db, first.conversationId);
-    else buildReplyContext(db, first.conversationId, first.replyTo ?? undefined);
+    const options = this.deps.options?.() ?? {};
+    if (first.edit) replySetup(db, first.conversationId, options);
+    else buildReplyContext(db, first.conversationId, first.replyTo ?? undefined, options);
     const provider = await this.deps.provider();
     // Après l'attente : la suite est synchrone, donc sans course entre deux demandes.
     if (this.active.has(first.conversationId)) {
@@ -136,7 +174,7 @@ export class GenerationManager {
       if (plan.replaces) discardEmptyFailure(db, plan.replaces);
       if (!replyTo)
         throw new ConversationError('Aucun message n’attend de réponse : écrivez d’abord un message.');
-      const context = buildReplyContext(db, plan.conversationId, replyTo);
+      const context = buildReplyContext(db, plan.conversationId, replyTo, options);
       const pending = insertMessage(db, {
         conversationId: plan.conversationId,
         parentId: replyTo,
@@ -174,12 +212,14 @@ export class GenerationManager {
   private async run(
     pending: Message,
     context: ReplyContext,
-    provider: ChatProvider,
+    engine: ChatProvider,
     controller: AbortController,
   ): Promise<void> {
     const { db, emit } = this.deps;
     const conversationId = pending.conversationId;
     const messageId = pending.id;
+    // Chaque appel (nouvelles tentatives comprises) est inscrit au journal de consommation.
+    const provider = metered(db, engine, { kind: 'reply', conversationId, messageId });
     let text = '';
     let reasoning = '';
     let pendingText = '';
@@ -206,7 +246,13 @@ export class GenerationManager {
     try {
       let result: ChatResult;
       try {
-        result = await provider.stream(context.request, handlers, controller.signal);
+        result = await this.streamWithRetry(
+          provider,
+          context,
+          handlers,
+          controller.signal,
+          () => !text && !reasoning,
+        );
       } catch (error) {
         // Refus avant toute sortie alors que l'historique rejoue des blocs de réflexion (instructions ou
         // historique modifiés) : on réessaie une seule fois sans ces blocs, comme le recommande l'API.
@@ -251,6 +297,22 @@ export class GenerationManager {
     if (final) emit({ type: 'done', conversationId, message: final });
   }
 }
+
+/** Pannes passagères : une nouvelle tentative a de bonnes chances de réussir. */
+const TRANSIENT = new Set(['connection', 'timeout', 'overloaded', 'server']);
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        reject(new ProviderError('aborted', 'Réponse arrêtée.'));
+      },
+      { once: true },
+    );
+  });
 
 /** Résultat du fournisseur → message enregistré. Refus et dépassements deviennent des erreurs lisibles. */
 function toCompletion(result: ChatResult, context: ReplyContext): ReplyCompletion {

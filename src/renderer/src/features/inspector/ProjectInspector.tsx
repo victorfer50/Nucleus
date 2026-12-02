@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { LIMITS } from '../../../../shared/catalog';
 import type { Project } from '../../../../shared/types';
 import { swatch } from '../../lib/colors';
@@ -6,28 +6,25 @@ import { useConversations } from '../../stores/conversations';
 import { useDialogs } from '../../stores/dialogs';
 import { useSpace } from '../../stores/space';
 import { useTheme } from '../../stores/theme';
-import { AutoField, Button, Field, IconPicker, Swatches } from '../../ui/controls';
+import { AutoField, Button, Field, IconPicker, Swatches, Tabs } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { askRemoveProject } from '../dialogs/actions';
 import { childrenOf, descendantsOf, type TreeIndex } from '../space/tree';
+import { TicketsTab } from '../tickets/TicketsTab';
 import styles from './Inspector.module.css';
 import { Actions, AgentRow, MiniAdd, Section, dateFormat, plural, requiredName } from './parts';
 
+type Tab = 'project' | 'tickets';
+const TABS: { value: Tab; label: string }[] = [
+  { value: 'project', label: 'Projet' },
+  { value: 'tickets', label: 'Tickets' },
+];
+
 export function ProjectInspector({ tree, project }: { tree: TreeIndex; project: Project }) {
-  const select = useSpace((s) => s.select);
-  const updateProject = useSpace((s) => s.updateProject);
-  const archiveProject = useSpace((s) => s.archiveProject);
-  const openDialog = useDialogs((s) => s.open);
-  const openDraft = useConversations((s) => s.openDraft);
-  // Statistiques de la portée courante : celle du projet sélectionné.
-  const conversations = useConversations((s) =>
-    s.scope.kind === 'project' && s.scope.id === project.id ? s.stats.active : null,
-  );
+  const [tab, setTab] = useState<Tab>('project');
   const theme = useTheme((s) => s.theme);
   const colors = swatch(project.color, theme);
-  const agents = childrenOf(tree, project.id);
   const total = descendantsOf(tree, project.id).length;
-  const addAgent = () => openDialog({ kind: 'agent', projectId: project.id, parentId: null });
 
   return (
     <>
@@ -45,7 +42,32 @@ export function ProjectInspector({ tree, project }: { tree: TreeIndex; project: 
         </div>
       </header>
 
-      <Section>
+      <Tabs label="Fiche du projet" tabs={TABS} value={tab} onChange={setTab} color={colors.ink} />
+      {tab === 'tickets' ? (
+        <TicketsTab tree={tree} project={project} />
+      ) : (
+        <ProjectTab tree={tree} project={project} />
+      )}
+    </>
+  );
+}
+
+function ProjectTab({ tree, project }: { tree: TreeIndex; project: Project }) {
+  const select = useSpace((s) => s.select);
+  const updateProject = useSpace((s) => s.updateProject);
+  const archiveProject = useSpace((s) => s.archiveProject);
+  const openDialog = useDialogs((s) => s.open);
+  const openDraft = useConversations((s) => s.openDraft);
+  // Statistiques de la portée courante : celle du projet sélectionné.
+  const conversations = useConversations((s) =>
+    s.scope.kind === 'project' && s.scope.id === project.id ? s.stats.active : null,
+  );
+  const agents = childrenOf(tree, project.id);
+  const addAgent = () => openDialog({ kind: 'agent', projectId: project.id, parentId: null });
+
+  return (
+    <>
+      <Section flush>
         <AutoField
           id="project-name"
           label="Nom"

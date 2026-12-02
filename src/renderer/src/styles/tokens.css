@@ -7,6 +7,9 @@
   --cyan: #22c3ee;
   --turquoise: #16c79a;
   --accent: #6c4ff6;
+  /* Accent de l'interface (bordures actives, focus, sélections) ; réglable dans Réglages › Apparence. */
+  --brand: var(--violet);
+  --on-accent: #fff;
   --danger: #c8304f;
 
   --font-ui: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
@@ -34,9 +37,15 @@
   --edge: #3a3860;
   --code-bg: #121124;
   --danger-text: #ff8199;
+  --warning-text: #f5b942;
   --scrim: rgba(6, 5, 14, 0.62);
   --shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.75);
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+  /* Séries des graphiques (page Consommation) : teintes de la marque, validées pour le daltonisme sur --panel. */
+  --chart-1: #9388ff;
+  --chart-2: #e97724;
+  --chart-3: #06acd3;
+  --chart-4: #fb50a3;
 }
 
 /* Thème clair */
@@ -56,7 +65,12 @@
   --edge: #c9c6de;
   --code-bg: #f7f6fc;
   --danger-text: #c8304f;
+  --warning-text: #8f5c00;
   --scrim: rgba(22, 20, 43, 0.35);
   --shadow: 0 18px 40px -20px rgba(40, 30, 100, 0.3);
   --shadow-sm: 0 1px 4px rgba(40, 30, 100, 0.12);
+  --chart-1: #5b3fe6;
+  --chart-2: #d6621a;
+  --chart-3: #0a8db3;
+  --chart-4: #c92a78;
 }

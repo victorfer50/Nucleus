@@ -10,6 +10,7 @@ import { DEFAULT_MODEL, type Effort } from '../../shared/catalog';
 import type { Conversation, Project } from '../../shared/types';
 import type { Db } from '../db/connection';
 import { findAgent } from '../db/repositories/agents';
+import { findAgentType } from '../db/repositories/agentTypes';
 import { currentLeafId, parseReplyData, pathRows, type MessageRow } from '../db/repositories/messages';
 import { ConversationError, getConversation } from '../domain/conversations';
 import { getProject } from '../domain/projects';
@@ -101,6 +102,25 @@ export interface ReplyContext {
   request: ChatRequest;
 }
 
+/** Réglages › IA appliqués à toutes les réponses. */
+export interface ReplyOptions {
+  /** Instructions ajoutées avant celles de chaque agent (et avant celles de son type). */
+  commonInstructions?: string;
+  /** Modèle des conversations au niveau d'un projet. */
+  projectModel?: string;
+}
+
+/**
+ * Assemble les instructions dans l'ordre reçu, en ignorant les parties vides :
+ * communes à tous, puis communes au type de l'agent, puis celles de l'agent (ou du projet).
+ */
+export function combineInstructions(...parts: (string | undefined)[]): string {
+  return parts
+    .map((p) => p?.trim() ?? '')
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 export interface ReplySetup {
   conversation: Conversation;
   agentId: string | null;
@@ -109,7 +129,7 @@ export interface ReplySetup {
 }
 
 /** Vérifie qu'une réponse est possible dans cette conversation et renvoie instructions et réglages. */
-export function replySetup(db: Db, conversationId: string): ReplySetup {
+export function replySetup(db: Db, conversationId: string, options: ReplyOptions = {}): ReplySetup {
   const conversation = getConversation(db, conversationId);
   if (conversation.status === 'archived') {
     throw new ConversationError('Cette conversation est archivée : désarchivez-la pour la reprendre.');
@@ -128,7 +148,11 @@ export function replySetup(db: Db, conversationId: string): ReplySetup {
     return {
       conversation,
       agentId: agent.id,
-      system: agent.config.systemPrompt.trim(),
+      system: combineInstructions(
+        options.commonInstructions,
+        findAgentType(db, agent.kind)?.instructions,
+        agent.config.systemPrompt,
+      ),
       config: effectiveAgentConfig(db, agent.id),
     };
   }
@@ -140,8 +164,8 @@ export function replySetup(db: Db, conversationId: string): ReplySetup {
   return {
     conversation,
     agentId: null,
-    system: projectSystemPrompt(project),
-    config: { model: DEFAULT_MODEL, effort: null, maxTokens: DEFAULT_MAX_TOKENS },
+    system: combineInstructions(options.commonInstructions, projectSystemPrompt(project)),
+    config: { model: options.projectModel ?? DEFAULT_MODEL, effort: null, maxTokens: DEFAULT_MAX_TOKENS },
   };
 }
 
@@ -149,8 +173,13 @@ export function replySetup(db: Db, conversationId: string): ReplySetup {
  * Prépare la réponse au message `replyToId` (par défaut, le dernier du fil affiché), ou explique
  * pourquoi elle n'est pas possible. L'historique envoyé est le fil qui mène à ce message.
  */
-export function buildReplyContext(db: Db, conversationId: string, replyToId?: string): ReplyContext {
-  const { conversation, agentId, system, config } = replySetup(db, conversationId);
+export function buildReplyContext(
+  db: Db,
+  conversationId: string,
+  replyToId?: string,
+  options: ReplyOptions = {},
+): ReplyContext {
+  const { conversation, agentId, system, config } = replySetup(db, conversationId, options);
   const systemHash = systemHashOf(system);
   const lastId = replyToId ?? currentLeafId(db, conversationId);
   const messages = buildHistory(lastId ? pathRows(db, lastId) : [], systemHash);

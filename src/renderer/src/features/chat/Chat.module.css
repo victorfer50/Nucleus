@@ -75,6 +75,28 @@
   white-space: nowrap;
 }
 
+/* Ticket à l'origine de la conversation : ouvre le ticket dans le navigateur. */
+.ticketChip {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ticketChip:hover {
+  background: color-mix(in srgb, var(--brand) 18%, transparent);
+}
+
 .scroll {
   flex: 1;
   min-height: 0;
@@ -82,7 +104,7 @@
 }
 
 .inner {
-  max-width: 760px;
+  max-width: var(--chat-width, 760px);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -282,7 +304,7 @@
 }
 
 .composer:focus-within {
-  border-color: var(--violet);
+  border-color: var(--brand);
 }
 
 .composer textarea {
@@ -310,7 +332,7 @@
   border: 0;
   border-radius: 11px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   cursor: pointer;
 }
 
@@ -387,7 +409,7 @@
   margin-left: 2px;
   vertical-align: -2px;
   border-radius: 2px;
-  background: var(--violet);
+  background: var(--brand);
   animation: blink 1s steps(2, start) infinite;
 }
 
@@ -481,7 +503,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--violet);
+  color: var(--brand);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
@@ -557,7 +579,7 @@
 }
 
 .action:focus-visible {
-  outline: 2px solid var(--violet);
+  outline: 2px solid var(--brand);
   outline-offset: 1px;
 }
 
@@ -583,7 +605,7 @@
 .editBox {
   width: 100%;
   padding: 10px;
-  border: 1px solid color-mix(in srgb, var(--violet) 55%, var(--line));
+  border: 1px solid color-mix(in srgb, var(--brand) 55%, var(--line));
   border-radius: 16px;
   background: var(--surface);
 }

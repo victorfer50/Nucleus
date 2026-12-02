@@ -1,5 +1,7 @@
 // Point d'entrée de l'IA pour le processus principal : moteur choisi, clé, rédaction des réponses.
+import { statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { DEFAULT_MODEL } from '../../shared/catalog';
 import {
   AI_ENGINES,
@@ -12,10 +14,12 @@ import type { Db } from '../db/connection';
 import { AnthropicProvider } from './anthropic';
 import { ClaudeCodeProvider } from './claudeCode';
 import { findClaudeCode, inspectClaudeCode, type ClaudeCodeCommand } from './claudeCodeCli';
+import type { ReplyOptions } from './context';
 import { FakeProvider } from './fake';
 import { GenerationManager } from './generation';
 import { createKeyStore, type Encryptor, type KeyStore } from './keys';
 import { ProviderError, type ChatProvider } from './provider';
+import { UserError } from '../errors';
 
 export interface AiServiceOptions {
   db: Db;
@@ -23,6 +27,8 @@ export interface AiServiceOptions {
   emit: (event: AiEvent) => void;
   /** Fournisseur simulé à la place de l'API Anthropic (développement et tests uniquement). */
   fake?: boolean;
+  /** Réglages › IA lus à chaque réponse. */
+  options?: () => ReplyOptions & { autoRetry?: boolean };
   claudeCode: {
     /** Dossier réservé à Nucléus pour lancer Claude Code. */
     dataDir: string;
@@ -39,19 +45,53 @@ export interface AiService {
   removeKey(): Promise<AiStatus>;
   setEngine(engine: AiEngine): Promise<AiStatus>;
   test(): Promise<{ model: string }>;
+  /** Claude Code choisi à la main (null : retour à la recherche automatique). */
+  setClaudeCodePath(path: string | null): Promise<AiStatus>;
+  /** Fournisseur du moteur choisi (titres rédigés par l'IA). */
+  provider(): Promise<ChatProvider>;
   generation: GenerationManager;
   keys: KeyStore;
 }
 
 const ENGINE_SETTING = 'internal.ai-engine';
+const CLAUDE_CODE_PATH_SETTING = 'internal.claude-code-path';
 /** Au-delà, l'état de Claude Code est revérifié à l'ouverture des réglages. */
 const INSPECT_FRESH_MS = 10_000;
 
-export function createAiService({ db, encryptor, emit, fake, claudeCode }: AiServiceOptions): AiService {
+export function createAiService({
+  db,
+  encryptor,
+  emit,
+  fake,
+  claudeCode,
+  options,
+}: AiServiceOptions): AiService {
   const keys = createKeyStore(db, encryptor);
   const simulated = fake ? new FakeProvider() : null;
   const env = claudeCode.env ?? process.env;
   let cached: { key: string; provider: AnthropicProvider } | null = null;
+
+  const readInternal = (key: string): unknown => {
+    const row = db.prepare('SELECT value_json FROM settings WHERE key = ?').get(key) as
+      { value_json: string } | undefined;
+    try {
+      return row ? (JSON.parse(row.value_json) as unknown) : null;
+    } catch {
+      return null;
+    }
+  };
+  const writeInternal = (key: string, value: unknown) =>
+    db
+      .prepare(
+        `INSERT INTO settings (key, value_json) VALUES (?, ?)
+         ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json`,
+      )
+      .run(key, JSON.stringify(value));
+  /** Claude Code choisi à la main dans les réglages, prioritaire sur la recherche automatique. */
+  const customPath = (): string | null => {
+    const value = readInternal(CLAUDE_CODE_PATH_SETTING);
+    return typeof value === 'string' && value ? value : null;
+  };
 
   const engine = (): AiEngine => {
     const row = db.prepare('SELECT value_json FROM settings WHERE key = ?').get(ENGINE_SETTING) as
@@ -71,7 +111,7 @@ export function createAiService({ db, encryptor, emit, fake, claudeCode }: AiSer
   const inspect = (maxAgeMs: number): Promise<Inspection> => {
     if (inspected && Date.now() - inspected.at <= maxAgeMs) return Promise.resolve(inspected);
     inspecting ??= (async () => {
-      const found = claudeCode.command ? null : findClaudeCode(env);
+      const found = claudeCode.command ? null : (customPath() ?? findClaudeCode(env));
       const command = claudeCode.command ?? (found ? { command: found, prefixArgs: [] } : null);
       await mkdir(claudeCode.dataDir, { recursive: true });
       const info = await inspectClaudeCode(command, { env, cwd: claudeCode.dataDir });
@@ -118,6 +158,7 @@ export function createAiService({ db, encryptor, emit, fake, claudeCode }: AiSer
     const base = {
       engine: current,
       keyHint: keys.hint(),
+      claudeCodeCustom: customPath() !== null,
       encryptionAvailable: await keys.encryptionAvailable(),
     };
     if (current === 'claude-code') {
@@ -169,6 +210,25 @@ export function createAiService({ db, encryptor, emit, fake, claudeCode }: AiSer
       await (await provider()).check(DEFAULT_MODEL);
       return { model: DEFAULT_MODEL };
     },
-    generation: new GenerationManager({ db, provider, emit }),
+    setClaudeCodePath: async (chosen) => {
+      if (chosen !== null) {
+        const isFile = (() => {
+          try {
+            return statSync(chosen).isFile();
+          } catch {
+            return false;
+          }
+        })();
+        const expected = process.platform === 'win32' ? 'claude.exe' : 'claude';
+        if (!isFile || basename(chosen).toLowerCase() !== expected) {
+          throw new UserError('Choisissez le programme claude.exe de Claude Code.');
+        }
+      }
+      writeInternal(CLAUDE_CODE_PATH_SETTING, chosen);
+      inspected = null;
+      return status(0);
+    },
+    provider,
+    generation: new GenerationManager({ db, provider, emit, options }),
   };
 }

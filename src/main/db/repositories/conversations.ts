@@ -1,4 +1,4 @@
-import type { Conversation } from '../../../shared/types';
+import type { Conversation, ConversationTicket } from '../../../shared/types';
 import { foldText } from '../../../shared/text';
 import { nowIso, uuidv7 } from '../../ids';
 import type { Db } from '../connection';
@@ -16,6 +16,19 @@ interface ConversationRow {
   last_message_at: string | null;
   message_count: number;
   folder_id: string | null;
+  ticket_json: string | null;
+}
+
+function parseTicket(json: string | null): ConversationTicket | null {
+  if (!json) return null;
+  try {
+    const t = JSON.parse(json) as Partial<ConversationTicket>;
+    return t.kind && typeof t.key === 'string' && typeof t.title === 'string' && typeof t.url === 'string'
+      ? { kind: t.kind, key: t.key, title: t.title, url: t.url }
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 const toConversation = (r: ConversationRow): Conversation => ({
@@ -31,11 +44,12 @@ const toConversation = (r: ConversationRow): Conversation => ({
   lastMessageAt: r.last_message_at ?? r.created_at,
   messageCount: r.message_count,
   folderId: r.folder_id,
+  ticket: parseTicket(r.ticket_json),
 });
 
 const SELECT_CONVERSATIONS = `
   SELECT c.id, c.project_id, c.agent_id, c.agent_name_snapshot, c.title, c.pinned, c.status,
-         c.created_at, c.updated_at, c.last_message_at, c.folder_id,
+         c.created_at, c.updated_at, c.last_message_at, c.folder_id, c.ticket_json,
          (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count
   FROM conversations c`;
 
@@ -178,14 +192,15 @@ export interface ConversationInsert {
   createdAt?: string;
   pinned?: boolean;
   status?: Conversation['status'];
+  ticket?: ConversationTicket | null;
 }
 
 export function insertConversation(db: Db, input: ConversationInsert): string {
   const id = uuidv7();
   const now = input.createdAt ?? nowIso();
   db.prepare(
-    `INSERT INTO conversations (id, project_id, agent_id, title, title_search, pinned, status, created_at, updated_at, last_message_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO conversations (id, project_id, agent_id, title, title_search, pinned, status, created_at, updated_at, last_message_at, ticket_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.projectId,
@@ -197,6 +212,7 @@ export function insertConversation(db: Db, input: ConversationInsert): string {
     now,
     now,
     now,
+    input.ticket ? JSON.stringify(input.ticket) : null,
   );
   return id;
 }

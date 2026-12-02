@@ -43,6 +43,15 @@ export class FakeProvider implements ChatProvider {
       await wait(this.delayMs, signal);
       handlers.onReasoning(word);
     }
+    if (asked.includes('[limite]')) {
+      // Avertissement du forfait, comme Claude Code le signale (journal de consommation).
+      handlers.onLimit?.({
+        status: 'allowed_warning',
+        window: 'five_hour',
+        resetsAt: Math.floor(Date.now() / 1000) + 3600,
+        utilization: 0.92,
+      });
+    }
     if (asked.includes('[erreur]')) {
       await wait(delay, signal);
       throw new ProviderError('rate_limit', 'Limite de requêtes atteinte : réessayez dans un instant.');

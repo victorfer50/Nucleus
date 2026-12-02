@@ -1,4 +1,4 @@
-import type { AgentKind, Effort, ToolKey } from '../../../shared/catalog';
+import type { Effort, ToolKey } from '../../../shared/catalog';
 import type { Agent, AgentConfig, AgentConfigPatch, AgentPatch } from '../../../shared/types';
 import { nowIso, uuidv7 } from '../../ids';
 import type { Db } from '../connection';
@@ -10,7 +10,7 @@ interface AgentRow {
   name: string;
   description: string;
   role: string;
-  kind: AgentKind;
+  kind: string;
   status: Agent['status'];
   position: number;
   created_at: string;
@@ -116,7 +116,7 @@ export interface AgentInsert {
   name: string;
   role?: string;
   description?: string;
-  kind: AgentKind;
+  kind: string;
   position?: number;
   config?: Partial<Omit<AgentConfig, 'tools'>> & { tools?: ToolKey[] };
 }

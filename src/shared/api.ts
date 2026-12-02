@@ -2,9 +2,13 @@ import type {
   Agent,
   AgentConfigPatch,
   AgentPatch,
+  AgentType,
+  AgentTypePatch,
   AiEngine,
   AiEvent,
   AiStatus,
+  AppEvent,
+  BackupInfo,
   AppInfo,
   Conversation,
   ConversationPage,
@@ -18,6 +22,7 @@ import type {
   MessagePage,
   ReplyStart,
   NewAgent,
+  NewAgentType,
   NewConversation,
   NewProject,
   Project,
@@ -27,6 +32,16 @@ import type {
   Settings,
   SpaceData,
   Theme,
+  UsageFilter,
+  UsageReport,
+  Integration,
+  IntegrationInput,
+  NewTicketSource,
+  RemoteProject,
+  Ticket,
+  TicketDetail,
+  TicketSource,
+  TicketSync,
 } from './types';
 
 /**
@@ -36,6 +51,19 @@ import type {
 export interface IpcContract {
   'app:get-info': { args: []; result: AppInfo };
   'app:copy-text': { args: [text: string]; result: void };
+  'app:get-open-at-login': { args: []; result: boolean };
+  'app:set-open-at-login': { args: [enabled: boolean]; result: void };
+  'app:open-data-folder': { args: []; result: void };
+  'app:open-log': { args: []; result: void };
+  'sound:import': { args: []; result: string | null };
+  'sound:get': { args: []; result: { name: string; data: Uint8Array } | null };
+  'sound:remove': { args: []; result: void };
+  'data:list-backups': { args: []; result: BackupInfo[] };
+  'data:backup-now': { args: []; result: BackupInfo[] };
+  'data:restore': { args: [name: string]; result: void };
+  'data:export': { args: []; result: string | null };
+  'data:import': { args: []; result: boolean };
+  'data:erase': { args: [confirmation: string]; result: void };
   'settings:get': { args: [key: SettingKey]; result: Settings[SettingKey] };
   'settings:set': { args: [key: SettingKey, value: Settings[SettingKey]]; result: void };
   'space:get': { args: []; result: SpaceData };
@@ -52,6 +80,25 @@ export interface IpcContract {
   'agents:move': { args: [id: string, parentId: string | null]; result: Agent };
   'agents:removal-impact': { args: [id: string]; result: RemovalImpact };
   'agents:remove': { args: [id: string]; result: RemovalImpact };
+  'agentTypes:list': { args: []; result: AgentType[] };
+  'agentTypes:create': { args: [input: NewAgentType]; result: AgentType };
+  'agentTypes:update': { args: [id: string, patch: AgentTypePatch]; result: AgentType };
+  'agentTypes:reorder': { args: [ids: string[]]; result: AgentType[] };
+  'agentTypes:remove': { args: [id: string]; result: void };
+  'usage:report': { args: [filter: UsageFilter]; result: UsageReport };
+  'usage:export-csv': { args: [filter: UsageFilter]; result: string | null };
+  'integrations:list': { args: []; result: Integration[] };
+  'integrations:save': { args: [id: string | null, input: IntegrationInput]; result: Integration };
+  'integrations:test': { args: [id: string]; result: Integration };
+  'integrations:remove': { args: [id: string]; result: void };
+  'integrations:remote-projects': { args: [id: string]; result: RemoteProject[] };
+  'tickets:sources': { args: [projectId: string]; result: TicketSource[] };
+  'tickets:link': { args: [input: NewTicketSource]; result: TicketSync };
+  'tickets:unlink': { args: [sourceId: string]; result: TicketSync };
+  'tickets:sync': { args: [projectId: string]; result: TicketSync };
+  'tickets:list': { args: [projectId: string]; result: Ticket[] };
+  'tickets:get': { args: [id: string]; result: TicketDetail };
+  'tickets:open': { args: [url: string]; result: void };
   'conversations:list': { args: [query: ConversationQuery]; result: ConversationPage };
   'conversations:search': {
     args: [text: string, scope: ConversationScope, status: Conversation['status']];
@@ -65,6 +112,7 @@ export interface IpcContract {
   'conversations:set-archived': { args: [id: string, archived: boolean]; result: Conversation };
   'conversations:remove': { args: [id: string]; result: { messages: number } };
   'conversations:set-folder': { args: [id: string, folderId: string | null]; result: Conversation };
+  'conversations:export-markdown': { args: [id: string]; result: string | null };
   'folders:list': { args: []; result: Folder[] };
   'folders:create': { args: [name: string, parentId: string | null]; result: Folder };
   'folders:rename': { args: [id: string, name: string]; result: Folder };
@@ -80,6 +128,8 @@ export interface IpcContract {
   'ai:remove-key': { args: []; result: AiStatus };
   'ai:set-engine': { args: [engine: AiEngine]; result: AiStatus };
   'ai:test': { args: []; result: { model: string } };
+  'ai:choose-claude-code': { args: []; result: AiStatus | null };
+  'ai:reset-claude-code': { args: []; result: AiStatus };
   'ai:reply': { args: [conversationId: string]; result: ReplyStart };
   'ai:regenerate': { args: [messageId: string]; result: ReplyStart };
   'ai:edit': { args: [messageId: string, text: string]; result: ReplyStart };
@@ -105,6 +155,33 @@ export interface NucleusApi {
     getInfo(): Promise<AppInfo>;
     /** Copie un texte dans le presse-papiers du système. */
     copyText(text: string): Promise<void>;
+    /** Démarrage avec Windows (application installée uniquement). */
+    getOpenAtLogin(): Promise<boolean>;
+    setOpenAtLogin(enabled: boolean): Promise<void>;
+    openDataFolder(): Promise<void>;
+    /** Ouvre le journal de diagnostic. */
+    openLog(): Promise<void>;
+    /** Événements du processus principal (notification cliquée…) ; renvoie la fonction de désabonnement. */
+    onEvent(listener: (event: AppEvent) => void): () => void;
+  };
+  sound: {
+    /** Choisit un fichier audio sur le PC et l'importe ; renvoie son nom, ou null si annulé. */
+    import(): Promise<string | null>;
+    /** Son importé : nom et octets à lire. */
+    get(): Promise<{ name: string; data: Uint8Array } | null>;
+    remove(): Promise<void>;
+  };
+  data: {
+    listBackups(): Promise<BackupInfo[]>;
+    backupNow(): Promise<BackupInfo[]>;
+    /** Programme la restauration d'une sauvegarde et redémarre Nucléus. */
+    restore(name: string): Promise<void>;
+    /** Exporte toute la base dans un fichier choisi ; renvoie son chemin, ou null si annulé. */
+    export(): Promise<string | null>;
+    /** Importe une base exportée (remplace tout, après une copie) et redémarre ; false si annulé. */
+    import(): Promise<boolean>;
+    /** Efface toutes les données (après une copie) et redémarre ; `confirmation` doit valoir « EFFACER ». */
+    erase(confirmation: string): Promise<void>;
   };
   settings: {
     get<K extends SettingKey>(key: K): Promise<Settings[K]>;
@@ -136,6 +213,48 @@ export interface NucleusApi {
     /** Supprime l'agent et ses sous-agents ; leurs conversations sont conservées (décision D5). */
     remove(id: string): Promise<RemovalImpact>;
   };
+  agentTypes: {
+    /** Types d'agent dans l'ordre de la liste, avec le nombre d'agents de chacun. */
+    list(): Promise<AgentType[]>;
+    create(input: NewAgentType): Promise<AgentType>;
+    /** Nom, couleur, icône, outils par défaut ou instructions communes. */
+    update(id: string, patch: AgentTypePatch): Promise<AgentType>;
+    /** Nouvel ordre : chaque type exactement une fois. */
+    reorder(ids: string[]): Promise<AgentType[]>;
+    /** Refusé tant qu'un agent l'utilise, ou s'il ne reste que ce type. */
+    remove(id: string): Promise<void>;
+  };
+  usage: {
+    /** Rapport de la page Consommation (journal des requêtes, en heure locale). */
+    report(filter: UsageFilter): Promise<UsageReport>;
+    /** Enregistre toutes les requêtes de la période filtrée en CSV ; chemin du fichier, ou null si annulé. */
+    exportCsv(filter: UsageFilter): Promise<string | null>;
+  };
+  integrations: {
+    /** Connexions aux services de tickets, sans leurs jetons (seulement les quatre derniers caractères). */
+    list(): Promise<Integration[]>;
+    /** Teste puis enregistre (id null : nouvelle connexion). Sans secret, le jeton enregistré est conservé. */
+    save(id: string | null, input: IntegrationInput): Promise<Integration>;
+    /** Teste une connexion enregistrée et note le résultat. */
+    test(id: string): Promise<Integration>;
+    /** Supprime la connexion, ses sources et leurs tickets. */
+    remove(id: string): Promise<void>;
+    /** Projets ou tableaux visibles avec cette connexion. */
+    remoteProjects(id: string): Promise<RemoteProject[]>;
+  };
+  tickets: {
+    sources(projectId: string): Promise<TicketSource[]>;
+    /** Relie une source au projet puis l'actualise. */
+    link(input: NewTicketSource): Promise<TicketSync>;
+    unlink(sourceId: string): Promise<TicketSync>;
+    /** Actualise toutes les sources du projet (une source en échec n'arrête pas les autres). */
+    sync(projectId: string): Promise<TicketSync>;
+    /** Copie locale des tickets du projet, sans les descriptions. */
+    list(projectId: string): Promise<Ticket[]>;
+    get(id: string): Promise<TicketDetail>;
+    /** Ouvre un ticket dans le navigateur (https, ou http vers le serveur d’une connexion). */
+    open(url: string): Promise<void>;
+  };
   conversations: {
     /** Liste paginée par curseur, de la plus récente à la plus ancienne. */
     list(query: ConversationQuery): Promise<ConversationPage>;
@@ -157,6 +276,8 @@ export interface NucleusApi {
     remove(id: string): Promise<{ messages: number }>;
     /** Range la conversation dans un dossier (null : la sort de son dossier). */
     setFolder(id: string, folderId: string | null): Promise<Conversation>;
+    /** Exporte le fil affiché en Markdown dans un fichier choisi ; renvoie son chemin, ou null si annulé. */
+    exportMarkdown(id: string): Promise<string | null>;
   };
   folders: {
     /** Tous les dossiers (communs à tous les projets), par ordre alphabétique. */
@@ -187,6 +308,10 @@ export interface NucleusApi {
     setEngine(engine: AiEngine): Promise<AiStatus>;
     /** Vérifie l'accès avec le moteur choisi (sans générer de texte). */
     test(): Promise<{ model: string }>;
+    /** Choisit à la main le programme claude.exe ; null si annulé. */
+    chooseClaudeCode(): Promise<AiStatus | null>;
+    /** Revient à la recherche automatique de Claude Code. */
+    resetClaudeCode(): Promise<AiStatus>;
     /** Lance la réponse de l'agent au dernier message (ou remplace une réponse en échec). */
     reply(conversationId: string): Promise<ReplyStart>;
     /** Recommence une réponse : nouvelle version, l'ancienne reste consultable. */

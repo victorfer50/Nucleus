@@ -1,23 +1,20 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import {
-  AGENT_KINDS,
-  AGENT_KIND_KEYS,
   COLOR_KEYS,
   LIMITS,
   PROJECT_ICONS,
-  type AgentKind,
   type ColorKey,
   type ProjectIcon,
 } from '../../../../shared/catalog';
 import { errorMessage } from '../../lib/errors';
-import { kindSwatch, swatch } from '../../lib/colors';
+import { typeLookup } from '../../lib/agentTypes';
+import { swatch, typeSwatch } from '../../lib/colors';
 import { useDialogs, type DialogRequest } from '../../stores/dialogs';
 import { useSpace } from '../../stores/space';
 import { useTheme } from '../../stores/theme';
 import { Button, Field, IconPicker, Swatches, controlStyles } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import styles from './Dialogs.module.css';
-import { SettingsDialog } from './SettingsDialog';
 
 /** Affiche la fenêtre de dialogue demandée (une seule à la fois). */
 export function Dialogs() {
@@ -39,8 +36,6 @@ function DialogBody({ dialog, close }: { dialog: DialogRequest; close: () => voi
       return <AgentDialog projectId={dialog.projectId} parentId={dialog.parentId} close={close} />;
     case 'confirm':
       return <ConfirmDialog {...dialog} close={close} />;
-    case 'settings':
-      return <SettingsDialog close={close} />;
   }
 }
 
@@ -160,8 +155,10 @@ function AgentDialog({
   const theme = useTheme((s) => s.theme);
   const parentAgent = parentId ? data?.agents.find((a) => a.id === parentId) : undefined;
   const parentName = parentAgent?.name ?? data?.projects.find((p) => p.id === projectId)?.name ?? '';
-  // Un sous-agent prend par défaut le type de son parent.
-  const [kind, setKind] = useState<AgentKind>(parentAgent?.kind ?? 'dev');
+  const types = data?.agentTypes ?? [];
+  // Un sous-agent prend par défaut le type de son parent ; sinon, le premier type de la liste.
+  const [kind, setKind] = useState(() => parentAgent?.kind ?? types[0]?.id ?? '');
+  const type = typeLookup(types)(kind);
   const [name, setName] = useState('');
   const [role, setRole] = useState('');
   const [busy, setBusy] = useState(false);
@@ -181,9 +178,9 @@ function AgentDialog({
       <header className={styles.head}>
         <span
           className={`${styles.disc} ${styles.ring}`}
-          style={{ '--ci': kindSwatch(kind, theme).ink } as CSSProperties}
+          style={{ '--ci': typeSwatch(type, theme).ink } as CSSProperties}
         >
-          <Icon name={AGENT_KINDS[kind].icon} size={22} strokeWidth={2} />
+          <Icon name={type.icon} size={22} strokeWidth={2} />
         </span>
         <div>
           <h2 id="dialog-title">{isSub ? 'Nouveau sous-agent' : 'Nouvel agent'}</h2>
@@ -206,11 +203,11 @@ function AgentDialog({
           id="dialog-kind"
           className={controlStyles.select}
           value={kind}
-          onChange={(e) => setKind(e.target.value as AgentKind)}
+          onChange={(e) => setKind(e.target.value)}
         >
-          {AGENT_KIND_KEYS.map((k) => (
-            <option key={k} value={k}>
-              {AGENT_KINDS[k].label}
+          {types.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
             </option>
           ))}
         </select>

@@ -162,6 +162,15 @@ export function handleLine(state: StreamState, line: string, handlers: ChatHandl
     }
     case 'rate_limit_event': {
       const info = obj(message.rate_limit_info);
+      const status = str(info?.status);
+      if (info && status && status !== 'allowed') {
+        handlers.onLimit?.({
+          status,
+          window: str(info.rateLimitType),
+          resetsAt: typeof info.resetsAt === 'number' && info.resetsAt > 0 ? info.resetsAt : null,
+          utilization: typeof info.utilization === 'number' ? info.utilization : null,
+        });
+      }
       if (info?.status === 'rejected') {
         state.rateLimit = {
           resetsAt: typeof info.resetsAt === 'number' ? info.resetsAt : null,
@@ -273,6 +282,8 @@ export function finish(
     inputTokens:
       num(usage.input_tokens) + num(usage.cache_creation_input_tokens) + num(usage.cache_read_input_tokens),
     outputTokens: num(usage.output_tokens),
+    cacheReadTokens: num(usage.cache_read_input_tokens),
+    cacheWriteTokens: num(usage.cache_creation_input_tokens),
   };
 }
 

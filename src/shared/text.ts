@@ -23,3 +23,8 @@ export function titleFromMessage(text: string): string {
   const space = cut.lastIndexOf(' ');
   return `${(space > TITLE_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.–-]+$/, '')}…`;
 }
+
+/** Titre d'une conversation née d'un ticket : « PROJ-12 · Titre du ticket », raccourci au mot près. */
+export function ticketTitle(ticket: { key: string; title: string }): string {
+  return titleFromMessage(ticket.key + ' · ' + ticket.title);
+}

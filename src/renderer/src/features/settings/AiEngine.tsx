@@ -2,13 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { AiEngine, AiStatus } from '../../../../shared/types';
 import { claudeCodeAccount, useAi } from '../../stores/ai';
 import { Button, Field, Segmented, controlStyles } from '../../ui/controls';
-import { Icon } from '../../ui/Icon';
-import styles from './Dialogs.module.css';
+import styles from '../dialogs/Dialogs.module.css';
 
 type Result = { ok: boolean; message: string } | null;
 
-/** Réglages : moteur des réponses (clé API Anthropic ou Claude Code avec le forfait claude.ai). */
-export function SettingsDialog({ close }: { close: () => void }) {
+/** Réglages › IA : moteur des réponses (clé API Anthropic ou Claude Code avec le forfait claude.ai). */
+export function AiEngine() {
   const status = useAi((s) => s.status);
   const { load, setEngine } = useAi.getState();
   // Moteur affiché tout de suite au clic, avant la fin de la vérification de Claude Code.
@@ -29,16 +28,6 @@ export function SettingsDialog({ close }: { close: () => void }) {
 
   return (
     <>
-      <header className={styles.head}>
-        <span className={`${styles.disc} ${styles.neutral}`}>
-          <Icon name="settings" size={22} />
-        </span>
-        <div>
-          <h2 id="dialog-title">Réglages</h2>
-          <p className={styles.sub}>Moteur des réponses des agents</p>
-        </div>
-      </header>
-
       <Field label="Moteur">
         <Segmented<AiEngine>
           label="Moteur des réponses"
@@ -61,12 +50,6 @@ export function SettingsDialog({ close }: { close: () => void }) {
       ) : (
         <AnthropicPanel status={pending ? null : status} />
       )}
-
-      <footer className={styles.actions}>
-        <Button onClick={close} autoFocus>
-          Fermer
-        </Button>
-      </footer>
     </>
   );
 }
@@ -184,10 +167,16 @@ function claudeCodeBadge(status: AiStatus | null): string {
 }
 
 function ClaudeCodePanel({ status }: { status: AiStatus | null }) {
-  const { test } = useAi.getState();
+  const { test, chooseClaudeCode, resetClaudeCode } = useAi.getState();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>(null);
   const info = status?.claudeCode ?? null;
+
+  const choose = async () => {
+    setResult(null);
+    const error = await chooseClaudeCode();
+    if (error) setResult({ ok: false, message: error });
+  };
 
   const check = async () => {
     setBusy(true);
@@ -245,6 +234,14 @@ function ClaudeCodePanel({ status }: { status: AiStatus | null }) {
         <Button onClick={() => void check()} disabled={busy || !status}>
           Vérifier
         </Button>
+        <Button onClick={() => void choose()} disabled={busy || !status}>
+          Choisir le programme…
+        </Button>
+        {status?.claudeCodeCustom && (
+          <Button onClick={() => void resetClaudeCode()} disabled={busy}>
+            Recherche automatique
+          </Button>
+        )}
       </div>
       <ResultLine result={result} />
 

@@ -1,7 +1,7 @@
 // Schémas de validation des données reçues de l'interface, appliqués avant toute requête SQL.
 import { z } from 'zod';
 import {
-  AGENT_KIND_KEYS,
+  AGENT_TYPE_ICONS,
   COLOR_KEYS,
   EFFORTS,
   LIMITS,
@@ -12,13 +12,20 @@ import {
 import type {
   AgentConfigPatch,
   AgentPatch,
+  AgentTypePatch,
   ConversationQuery,
   ConversationScope,
+  ConversationTicket,
+  IntegrationInput,
   NewAgent,
+  NewAgentType,
   NewConversation,
   NewProject,
+  NewTicketSource,
   ProjectPatch,
+  UsageFilter,
 } from '../shared/types';
+import { INTEGRATION_KINDS, USAGE_PERIODS } from '../shared/types';
 
 export const idSchema = z.string().min(1).max(64);
 
@@ -50,14 +57,14 @@ export const newAgentSchema: z.ZodType<NewAgent> = z.strictObject({
   parentId: idSchema.nullable(),
   name: nameSchema,
   role: roleSchema.optional(),
-  kind: z.enum(AGENT_KIND_KEYS),
+  kind: idSchema,
 });
 
 export const agentPatchSchema: z.ZodType<AgentPatch> = z.strictObject({
   name: nameSchema.optional(),
   description: descriptionSchema.optional(),
   role: roleSchema.optional(),
-  kind: z.enum(AGENT_KIND_KEYS).optional(),
+  kind: idSchema.optional(),
   status: z.enum(['active', 'paused']).optional(),
 });
 
@@ -68,6 +75,37 @@ export const agentConfigPatchSchema: z.ZodType<AgentConfigPatch> = z.strictObjec
   maxTokens: z.number().int().min(1).max(LIMITS.maxTokens).nullable().optional(),
   permissionMode: z.enum(PERMISSION_MODE_KEYS).optional(),
   tools: z.array(z.enum(TOOL_KEYS)).max(TOOL_KEYS.length).optional(),
+});
+
+// Types d'agent (Réglages › Types d'agent)
+
+const toolsSchema = z.array(z.enum(TOOL_KEYS)).max(TOOL_KEYS.length);
+
+export const newAgentTypeSchema: z.ZodType<NewAgentType> = z.strictObject({
+  name: nameSchema,
+  color: z.enum(COLOR_KEYS),
+  icon: z.enum(AGENT_TYPE_ICONS),
+  tools: toolsSchema,
+});
+
+export const agentTypePatchSchema: z.ZodType<AgentTypePatch> = z.strictObject({
+  name: nameSchema.optional(),
+  color: z.enum(COLOR_KEYS).optional(),
+  icon: z.enum(AGENT_TYPE_ICONS).optional(),
+  tools: toolsSchema.optional(),
+  instructions: z.string().max(LIMITS.systemPrompt).optional(),
+});
+
+export const agentTypeOrderSchema = z.array(idSchema).min(1).max(500);
+
+// Consommation
+
+export const usageFilterSchema: z.ZodType<UsageFilter> = z.strictObject({
+  period: z.enum(USAGE_PERIODS),
+  projectId: idSchema.nullable(),
+  agentId: idSchema.nullable(),
+  engine: z.string().min(1).max(40).nullable(),
+  model: z.string().min(1).max(120).nullable(),
 });
 
 // Conversations et messages (phase 5)
@@ -94,10 +132,42 @@ export const messageTextSchema = z
   .max(LIMITS.message, 'Ce message est trop long.')
   .refine((text) => text.trim().length > 0, 'Le message est vide.');
 
+export const integrationKindSchema = z.enum(INTEGRATION_KINDS);
+
+export const integrationInputSchema: z.ZodType<IntegrationInput> = z.strictObject({
+  kind: integrationKindSchema,
+  name: z.string().max(LIMITS.name, 'Ce nom est trop long.'),
+  baseUrl: z.string().max(500, 'Cette adresse est trop longue.'),
+  username: z.string().max(200, 'Ce nom d’utilisateur est trop long.'),
+  secret: z
+    .strictObject({
+      token: z.string().max(2000, 'Ce jeton est trop long.'),
+      key: z.string().max(2000, 'Cette clé est trop longue.').optional(),
+    })
+    .optional(),
+});
+
+export const newTicketSourceSchema: z.ZodType<NewTicketSource> = z.strictObject({
+  projectId: idSchema,
+  integrationId: idSchema,
+  remoteId: z.string().trim().min(1).max(200),
+  remoteKey: z.string().max(100),
+  remoteName: z.string().trim().min(1).max(300),
+  query: z.string().max(2000, 'Ce filtre est trop long.'),
+});
+
+export const conversationTicketSchema: z.ZodType<ConversationTicket> = z.strictObject({
+  kind: integrationKindSchema,
+  key: z.string().trim().min(1).max(100),
+  title: z.string().max(500),
+  url: z.string().max(2000),
+});
+
 export const newConversationSchema: z.ZodType<NewConversation> = z.strictObject({
   projectId: idSchema,
   agentId: idSchema.nullable(),
   text: messageTextSchema,
+  ticket: conversationTicketSchema.nullable().optional(),
 });
 
 export const conversationTitleSchema = z

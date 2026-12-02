@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { TOOLS_BY_KIND } from '../../src/shared/catalog';
+import { DEFAULT_AGENT_TYPES } from '../../src/shared/catalog';
 import type { Db } from '../../src/main/db/connection';
 import { listAgents } from '../../src/main/db/repositories/agents';
 import { listProjects } from '../../src/main/db/repositories/projects';
@@ -107,7 +107,7 @@ describe('agents et sous-agents', () => {
     const sub = agent(p.id, root.id, 'Sous');
 
     expect(root.config).toMatchObject({ model: 'claude-opus-5-5', effort: 'high', maxTokens: 16000 });
-    expect(root.config.tools).toEqual(TOOLS_BY_KIND.tests);
+    expect(root.config.tools).toEqual(DEFAULT_AGENT_TYPES.find((t) => t.id === 'tests')!.tools);
     expect(root.config.systemPrompt).toContain('« Racine »');
     expect(root.config.systemPrompt).toContain('« Projet Omega »');
     expect(root.config.systemPrompt).toContain('Rôle : Teste');

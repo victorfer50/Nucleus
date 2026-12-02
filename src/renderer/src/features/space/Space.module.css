@@ -335,7 +335,7 @@
 }
 
 .coreSelected .orbit {
-  border-color: color-mix(in srgb, var(--violet) 70%, transparent);
+  border-color: color-mix(in srgb, var(--brand) 70%, transparent);
 }
 
 @keyframes orbit {
@@ -570,4 +570,20 @@
 
 .covered {
   visibility: hidden;
+}
+
+/* Réglages › Apparence : noms des particules et légende */
+:global(:root[data-labels='off']) .particle:not(.selected) .label,
+:global(:root[data-labels='off']) .particle:not(.selected) .sublabel {
+  opacity: 0;
+}
+
+:global(:root[data-labels='off']) .hit:hover .label,
+:global(:root[data-labels='off']) .hit:focus-visible .label {
+  opacity: 1;
+  z-index: 3;
+}
+
+:global(:root[data-legend='off']) .legend {
+  display: none;
 }

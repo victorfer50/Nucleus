@@ -1,7 +1,5 @@
 import { useState, type CSSProperties } from 'react';
 import {
-  AGENT_KINDS,
-  AGENT_KIND_KEYS,
   DEFAULT_MODEL,
   EFFORTS,
   LIMITS,
@@ -11,12 +9,13 @@ import {
   TOOL_CATALOG,
   TOOL_DESCRIPTIONS,
   TOOL_KEYS,
-  type AgentKind,
   type Effort,
   type PermissionMode,
 } from '../../../../shared/catalog';
 import type { Agent } from '../../../../shared/types';
-import { kindSwatch } from '../../lib/colors';
+import { useAgentTypes, useTypeOf } from '../../lib/agentTypes';
+import { typeSwatch } from '../../lib/colors';
+import { usePage } from '../../stores/page';
 import { useAi } from '../../stores/ai';
 import { useConversations } from '../../stores/conversations';
 import { useDialogs } from '../../stores/dialogs';
@@ -48,12 +47,12 @@ export function AgentInspector({ tree, agent }: Props) {
   const updateAgent = useSpace((s) => s.updateAgent);
   const openDialog = useDialogs((s) => s.open);
   const theme = useTheme((s) => s.theme);
-  const colors = kindSwatch(agent.kind, theme);
+  const type = useTypeOf()(agent.kind);
+  const colors = typeSwatch(type, theme);
   const chain = ancestorsOf(tree, agent.id)
     .filter((id) => id !== CORE_ID)
     .reverse();
   const level = chain.length; // 1 = agent racine (seul le projet au-dessus)
-  const kindInfo = AGENT_KINDS[agent.kind];
   const paused = agent.status === 'paused';
   const addSubAgent = () => openDialog({ kind: 'agent', projectId: agent.projectId, parentId: agent.id });
 
@@ -61,7 +60,7 @@ export function AgentInspector({ tree, agent }: Props) {
     <>
       <header className={styles.head}>
         <span className={`${styles.disc} ${styles.ring}`} style={{ '--ci': colors.ink } as CSSProperties}>
-          <Icon name={kindInfo.icon} size={24} strokeWidth={2} />
+          <Icon name={type.icon} size={24} strokeWidth={2} />
         </span>
         <div className={styles.headText}>
           <div className={styles.kicker}>{level === 1 ? 'Agent' : `Sous-agent · niveau ${level}`}</div>
@@ -72,7 +71,7 @@ export function AgentInspector({ tree, agent }: Props) {
               className={styles.typeChip}
               style={{ '--c': colors.fill, '--ci': colors.ink } as CSSProperties}
             >
-              {kindInfo.label}
+              {type.name}
             </span>
             <button
               type="button"
@@ -116,6 +115,7 @@ function ProfileTab({ tree, agent, onAddSubAgent }: Props & { onAddSubAgent: () 
   const select = useSpace((s) => s.select);
   const updateAgent = useSpace((s) => s.updateAgent);
   const moveAgent = useSpace((s) => s.moveAgent);
+  const types = useAgentTypes();
   const children = childrenOf(tree, agent.id);
 
   // Parents possibles : la racine du projet ou tout agent du projet hors de sa propre branche.
@@ -146,11 +146,11 @@ function ProfileTab({ tree, agent, onAddSubAgent }: Props & { onAddSubAgent: () 
             id="agent-kind"
             className={controlStyles.select}
             value={agent.kind}
-            onChange={(e) => void updateAgent(agent.id, { kind: e.target.value as AgentKind })}
+            onChange={(e) => void updateAgent(agent.id, { kind: e.target.value })}
           >
-            {AGENT_KIND_KEYS.map((k) => (
-              <option key={k} value={k}>
-                {AGENT_KINDS[k].label}
+            {types.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
               </option>
             ))}
           </select>
@@ -199,9 +199,21 @@ function ProfileTab({ tree, agent, onAddSubAgent }: Props & { onAddSubAgent: () 
 
 function PromptTab({ agent }: { agent: Agent }) {
   const configureAgent = useSpace((s) => s.configureAgent);
+  const type = useTypeOf()(agent.kind);
   const length = agent.config.systemPrompt.length;
   return (
     <Section flush>
+      <p className={styles.promptNote}>
+        Nucléus ajoute avant elles les instructions communes à tous les agents, puis celles du type «&nbsp;
+        {type.name}&nbsp;».{' '}
+        <button
+          type="button"
+          className={styles.linkButton}
+          onClick={() => usePage.getState().openTypeInstructions(agent.kind)}
+        >
+          Les voir dans les réglages
+        </button>
+      </p>
       <AutoField
         id="agent-prompt"
         label="Instructions système"

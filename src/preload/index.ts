@@ -8,7 +8,7 @@ import {
   type IpcResult,
   type NucleusApi,
 } from '../shared/api';
-import { isTheme, type AiEvent } from '../shared/types';
+import { APP_EVENT_CHANNEL, isTheme, type AiEvent, type AppEvent } from '../shared/types';
 
 async function invoke<C extends IpcChannel>(
   channel: C,
@@ -26,6 +26,30 @@ const api: NucleusApi = {
   app: {
     getInfo: () => invoke('app:get-info'),
     copyText: (text) => invoke('app:copy-text', text),
+    getOpenAtLogin: () => invoke('app:get-open-at-login'),
+    setOpenAtLogin: (enabled) => invoke('app:set-open-at-login', enabled),
+    openDataFolder: () => invoke('app:open-data-folder'),
+    openLog: () => invoke('app:open-log'),
+    onEvent: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: AppEvent) => listener(payload);
+      ipcRenderer.on(APP_EVENT_CHANNEL, handler);
+      return () => {
+        ipcRenderer.removeListener(APP_EVENT_CHANNEL, handler);
+      };
+    },
+  },
+  sound: {
+    import: () => invoke('sound:import'),
+    get: () => invoke('sound:get'),
+    remove: () => invoke('sound:remove'),
+  },
+  data: {
+    listBackups: () => invoke('data:list-backups'),
+    backupNow: () => invoke('data:backup-now'),
+    restore: (name) => invoke('data:restore', name),
+    export: () => invoke('data:export'),
+    import: () => invoke('data:import'),
+    erase: (confirmation) => invoke('data:erase', confirmation),
   },
   settings: {
     get: (key) => invoke('settings:get', key) as never,
@@ -51,6 +75,33 @@ const api: NucleusApi = {
     removalImpact: (id) => invoke('agents:removal-impact', id),
     remove: (id) => invoke('agents:remove', id),
   },
+  agentTypes: {
+    list: () => invoke('agentTypes:list'),
+    create: (input) => invoke('agentTypes:create', input),
+    update: (id, patch) => invoke('agentTypes:update', id, patch),
+    reorder: (ids) => invoke('agentTypes:reorder', ids),
+    remove: (id) => invoke('agentTypes:remove', id),
+  },
+  usage: {
+    report: (filter) => invoke('usage:report', filter),
+    exportCsv: (filter) => invoke('usage:export-csv', filter),
+  },
+  integrations: {
+    list: () => invoke('integrations:list'),
+    save: (id, input) => invoke('integrations:save', id, input),
+    test: (id) => invoke('integrations:test', id),
+    remove: (id) => invoke('integrations:remove', id),
+    remoteProjects: (id) => invoke('integrations:remote-projects', id),
+  },
+  tickets: {
+    sources: (projectId) => invoke('tickets:sources', projectId),
+    link: (input) => invoke('tickets:link', input),
+    unlink: (sourceId) => invoke('tickets:unlink', sourceId),
+    sync: (projectId) => invoke('tickets:sync', projectId),
+    list: (projectId) => invoke('tickets:list', projectId),
+    get: (id) => invoke('tickets:get', id),
+    open: (url) => invoke('tickets:open', url),
+  },
   conversations: {
     list: (query) => invoke('conversations:list', query),
     search: (text, scope, status) => invoke('conversations:search', text, scope, status),
@@ -62,6 +113,7 @@ const api: NucleusApi = {
     setArchived: (id, archived) => invoke('conversations:set-archived', id, archived),
     remove: (id) => invoke('conversations:remove', id),
     setFolder: (id, folderId) => invoke('conversations:set-folder', id, folderId),
+    exportMarkdown: (id) => invoke('conversations:export-markdown', id),
   },
   folders: {
     list: () => invoke('folders:list'),
@@ -83,6 +135,8 @@ const api: NucleusApi = {
     removeKey: () => invoke('ai:remove-key'),
     setEngine: (engine) => invoke('ai:set-engine', engine),
     test: () => invoke('ai:test'),
+    chooseClaudeCode: () => invoke('ai:choose-claude-code'),
+    resetClaudeCode: () => invoke('ai:reset-claude-code'),
     reply: (conversationId) => invoke('ai:reply', conversationId),
     regenerate: (messageId) => invoke('ai:regenerate', messageId),
     edit: (messageId, text) => invoke('ai:edit', messageId, text),

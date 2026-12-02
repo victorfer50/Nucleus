@@ -35,12 +35,19 @@ Lors du premier `npm install`, si Electron n’a pas été téléchargé, lancer
 
 Les données sont stockées dans `%APPDATA%\Nucléus` :
 
-- `nucleus.db` : base SQLite (projets, agents, conversations, réglages, clé API chiffrée) ;
-- `backups\` : copie automatique avant chaque migration, avant chaque suppression de projet et une fois par jour (7 conservées par type).
+- `nucleus.db` : base SQLite (projets, agents, types d’agent, conversations, journal de consommation,
+  réglages, clé API et jetons des intégrations chiffrés, copie locale des tickets) ;
+- `backups\` : copie automatique avant chaque migration, avant chaque suppression de projet, avant une
+  restauration et une fois par jour (7 conservées par type, réglable) ;
+- `logs\nucleus.log` : journal de diagnostic (avertissements et erreurs, sans clé ni conversation) ;
+- `sounds\` : son de fin de réponse importé depuis les réglages.
+
+Réglages › Données permet de sauvegarder, restaurer, exporter, importer ou tout effacer.
 
 En développement, la variable `NUCLEUS_USER_DATA` permet d’utiliser un autre dossier.
 `NUCLEUS_SEED=stress` charge 300 agents et 10 000 conversations de test dans une base vide.
 `NUCLEUS_AI_PROVIDER=fake` remplace Anthropic par un fournisseur simulé (réponses sans réseau ni clé).
+`NUCLEUS_INTEGRATIONS=fake` remplace Jira, Azure DevOps, Trello et Gemini par un serveur simulé (jetons fictifs).
 `NUCLEUS_CLAUDE_CODE` (exécutable) et `NUCLEUS_CLAUDE_CODE_SCRIPT` (script) remplacent Claude Code par une
 imitation, par exemple `node` et `tests/fixtures/fake-claude.cjs`.
 Ces variables ne sont lues qu’en développement, jamais par l’application installée.
@@ -63,12 +70,43 @@ la barre de titre) :
   Claude Code est lancé sans outils ni personnalisations et n’enregistre aucune session. Anthropic réserve la
   connexion par forfait à ses propres applications : usage personnel uniquement.
 
+### Consommation
+
+L’icône graphique de la barre de titre ouvre la page **Consommation** : tokens traités (entrée, cache, sortie),
+requêtes, échecs, délais, et un **équivalent API** en dollars, indicatif, calculé aux tarifs publics
+d’Anthropic (rien n’est facturé au token avec un forfait). Filtres par période, projet, agent (avec ses
+sous-agents), moteur et modèle ; courbe, répartition par modèle, classements par projet, agent et type, moments
+d’activité, conversations les plus coûteuses, limites du forfait signalées par Claude Code et détail des
+requêtes, exportable en CSV pour un tableur.
+
+## Intégrations de tickets
+
+Nucléus lit les tickets de **Jira Cloud**, **Azure DevOps**, **Trello** et **Gemini** (Countersoft), en lecture
+seule : il ne modifie rien chez ces services. Vous vous connectez vous-même dans **Réglages › Intégrations**,
+avec un jeton créé sur le service :
+
+| Service      | À saisir                                     | Où créer le jeton                                                                                               |
+| ------------ | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Jira Cloud   | site (`acme`), e-mail du compte, jeton d’API | [id.atlassian.com › Jetons d’API](https://id.atlassian.com/manage-profile/security/api-tokens)                  |
+| Azure DevOps | organisation, jeton d’accès personnel        | `https://dev.azure.com/<organisation>/_usersSettings/tokens`, portées Work Items et Project and Team en lecture |
+| Trello       | clé d’application, jeton                     | clé sur [trello.com/apps/admin](https://trello.com/apps/admin), puis « Obtenir un jeton » dans Nucléus          |
+| Gemini       | adresse du serveur, utilisateur, clé d’API   | profil Gemini, onglet Password                                                                                  |
+
+« Tester et enregistrer » vérifie le jeton avant de le garder. Les jetons sont chiffrés par Windows, restent dans
+le processus principal et ne sont envoyés qu’au service concerné.
+
+Ensuite, l’onglet **Tickets** du panneau d’informations d’un projet relie une ou plusieurs sources (projet Jira
+ou Azure DevOps, tableau Trello, projet Gemini), avec un filtre JQL ou WIQL facultatif. Les tickets sont copiés
+localement et actualisés à l’ouverture ou par un bouton ; recherche, filtres Tous / À moi / Ouverts et statut.
+**Discuter de ce ticket** ouvre une conversation avec l’agent choisi : le premier message reprend le ticket, à
+relire et compléter avant de l’envoyer.
+
 ## Structure
 
 ```
 src/
 ├── shared/     types et contrat IPC partagés (ni Node ni DOM)
-├── main/       processus principal : fenêtre, sécurité, IPC, règles métier (domain/), IA (ai/), base SQLite, réglages
+├── main/       processus principal : fenêtre, sécurité, IPC, règles métier (domain/), IA (ai/), tickets (integrations/), base SQLite, réglages
 ├── preload/    pont sécurisé : expose window.nucleus à l’interface
 └── renderer/   interface React : espace Nucléus (React Flow), inspecteur modifiable, dialogues, thèmes
 tests/

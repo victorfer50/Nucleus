@@ -344,3 +344,22 @@
   white-space: pre-wrap;
   color: var(--text-2);
 }
+
+/* Onglet Instructions : rappel des instructions ajoutées par Nucléus. */
+.promptNote {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.linkButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}

@@ -1,17 +1,30 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { AGENT_KINDS, DEFAULT_MODEL, LIMITS } from '../../../../shared/catalog';
-import type { Message, SpaceData } from '../../../../shared/types';
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
+import { DEFAULT_MODEL, LIMITS } from '../../../../shared/catalog';
+import type { ConversationSettings, Message, SpaceData } from '../../../../shared/types';
 import { copyText } from '../../lib/clipboard';
-import { kindSwatch, swatch } from '../../lib/colors';
+import { errorMessage } from '../../lib/errors';
+import { typeLookup } from '../../lib/agentTypes';
+import { swatch, typeSwatch } from '../../lib/colors';
 import { messageTime } from '../../lib/format';
 import { useAi } from '../../stores/ai';
 import { useConversations } from '../../stores/conversations';
-import { useDialogs } from '../../stores/dialogs';
+import { usePage } from '../../stores/page';
+import { useSettings } from '../../stores/settings';
 import { useSpace } from '../../stores/space';
 import { useTheme } from '../../stores/theme';
+import { useToast } from '../../stores/toast';
 import { Button } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { agentLabel } from '../conversations/ConversationPanel';
+import { SERVICES } from '../integrations/services';
 import { effectiveConfig } from '../space/inheritance';
 import { buildTree } from '../space/tree';
 import styles from './Chat.module.css';
@@ -24,17 +37,27 @@ export function ChatView() {
   if (!open || !data) return null;
   // La clé remet la vue à zéro (brouillon, défilement) quand on change de conversation.
   return (
-    <Chat key={open.kind === 'draft' ? `draft-${open.agentId ?? open.projectId}` : open.id} data={data} />
+    <Chat
+      key={
+        open.kind === 'draft' ? `draft-${open.agentId ?? open.projectId}-${open.ticket?.key ?? ''}` : open.id
+      }
+      data={data}
+    />
   );
 }
 
 const EMPTY_STREAM = { text: '', reasoning: '' };
 
+/** Touche d'envoi (Réglages › Conversations) : Entrée, ou Ctrl + Entrée (Entrée seule va alors à la ligne). */
+function isSend(e: KeyboardEvent<HTMLTextAreaElement>, sendKey: ConversationSettings['sendKey']): boolean {
+  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return false;
+  return sendKey === 'enter' ? !e.shiftKey : e.ctrlKey || e.metaKey;
+}
+
 function Chat({ data }: { data: SpaceData }) {
   const theme = useTheme((s) => s.theme);
   const select = useSpace((s) => s.select);
   const aiStatus = useAi((s) => s.status);
-  const openDialog = useDialogs((s) => s.open);
   const { open, current, messages, olderCursor, sending, streams, generating, replyError } =
     useConversations();
   const { close, send, loadOlder, setArchived, reply, stop, regenerate, edit, showVersion } =
@@ -45,15 +68,22 @@ function Chat({ data }: { data: SpaceData }) {
   const agentId = open?.kind === 'draft' ? open.agentId : (current?.agentId ?? null);
   const project = data.projects.find((p) => p.id === projectId);
   const agent = agentId ? data.agents.find((a) => a.id === agentId) : undefined;
+  const agentType = agent ? typeLookup(data.agentTypes)(agent.kind) : undefined;
   const tree = buildTree(data);
   const model = agent ? effectiveConfig(tree, agent.id).model.value : DEFAULT_MODEL;
   const agentName = agent?.name ?? (current ? agentLabel(current, data) : (project?.name ?? ''));
-  const color = agent
-    ? kindSwatch(agent.kind, theme)
+  const color = agentType
+    ? typeSwatch(agentType, theme)
     : project
       ? swatch(project.color, theme)
       : { fill: 'var(--text-3)', ink: 'var(--text-3)' };
   const title = current?.title ?? 'Nouvelle conversation';
+  // Ticket à l'origine de la conversation (« Discuter de ce ticket »), ou du brouillon en cours.
+  const ticket = current?.ticket ?? (open?.kind === 'draft' ? open.ticket : undefined) ?? null;
+  const openTicket = () => {
+    if (!ticket) return;
+    window.nucleus.tickets.open(ticket.url).catch((e: unknown) => useToast.getState().error(errorMessage(e)));
+  };
   const archived = current?.status === 'archived';
   const busyId = current ? generating[current.id] : undefined;
   const last = messages.at(-1);
@@ -98,7 +128,7 @@ function Chat({ data }: { data: SpaceData }) {
     close();
     select(agentId && agent ? agentId : (projectId ?? ''), { toggle: false });
   };
-  const openSettings = () => openDialog({ kind: 'settings' });
+  const openSettings = () => usePage.getState().openSettings('ai');
 
   return (
     <section className={styles.chat} aria-label="Conversation" data-testid="chat">
@@ -113,6 +143,18 @@ function Chat({ data }: { data: SpaceData }) {
             {[project?.name, agentName !== project?.name ? agentName : null].filter(Boolean).join(' › ')}
           </button>
         </div>
+        {ticket && (
+          <button
+            type="button"
+            className={styles.ticketChip}
+            onClick={openTicket}
+            title={`${ticket.title} — ouvrir dans ${SERVICES[ticket.kind].name}`}
+            data-testid="conversation-ticket"
+          >
+            <Icon name="ticket" size={14} />
+            {ticket.key}
+          </button>
+        )}
         <span className={styles.chip} title="Modèle de l’agent">
           {model}
         </span>
@@ -138,10 +180,16 @@ function Chat({ data }: { data: SpaceData }) {
               <h3>Nouvelle conversation avec {agentName}</h3>
               <p>
                 {agent
-                  ? `Les instructions et le modèle de ${agent.name} (${AGENT_KINDS[agent.kind].label}) seront utilisés.`
+                  ? `Les instructions et le modèle de ${agent.name} (${agentType?.name ?? ''}) seront utilisés.`
                   : 'Conversation au niveau du projet, avec le modèle par défaut.'}{' '}
                 Elle sera enregistrée à l’envoi du premier message et conservée dans l’historique local.
               </p>
+              {ticket && (
+                <p>
+                  Le message ci-dessous reprend le ticket {ticket.key} : relisez-le et complétez-le, il ne
+                  part qu’à votre envoi.
+                </p>
+              )}
               {keyMissing && (
                 <p className={styles.keyHint}>
                   {aiStatus?.engine === 'claude-code'
@@ -213,6 +261,7 @@ function Chat({ data }: { data: SpaceData }) {
         </div>
       ) : (
         <Composer
+          initialText={open?.kind === 'draft' ? open.text : undefined}
           placeholder={`Écrire à ${agentName}…`}
           busy={!!busyId || sending}
           onSend={(text) => send(text)}
@@ -256,6 +305,8 @@ const MessageView = memo(function MessageView({
   const text = stream ? stream.text : message.content;
   const reasoning = stream ? stream.reasoning : message.reasoning;
   const tokens = message.outputTokens ? ` · ${message.outputTokens.toLocaleString('fr-FR')} tokens` : '';
+  const reasoningMode = useSettings((st) => st.conversations.reasoning);
+  const showMeta = useSettings((st) => st.conversations.showMeta);
   const [editing, setEditing] = useState(false);
   const canChange = !locked && !replyBlocked;
 
@@ -319,7 +370,7 @@ const MessageView = memo(function MessageView({
       <div className={styles.body}>
         <div className={styles.meta}>
           <b>{agentName}</b> · {messageTime(message.createdAt)}
-          {!streaming && message.model && (
+          {!streaming && showMeta && message.model && (
             <span className={styles.metaModel}>
               {' '}
               · {message.model}
@@ -327,8 +378,8 @@ const MessageView = memo(function MessageView({
             </span>
           )}
         </div>
-        {reasoning && (
-          <details className={styles.reasoning} data-testid="reasoning">
+        {reasoning && reasoningMode !== 'hidden' && (
+          <details className={styles.reasoning} data-testid="reasoning" open={reasoningMode === 'expanded'}>
             <summary>{streaming && !text ? 'Réflexion en cours…' : 'Réflexion'}</summary>
             <p>{reasoning}</p>
           </details>
@@ -479,6 +530,7 @@ function EditBox({
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const sendKey = useSettings((st) => st.conversations.sendKey);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -518,7 +570,7 @@ function EditBox({
             e.preventDefault();
             e.stopPropagation();
             onCancel();
-          } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+          } else if (isSend(e, sendKey)) {
             e.preventDefault();
             void submit();
           }
@@ -543,20 +595,33 @@ function EditBox({
 }
 
 function Composer({
+  initialText,
   placeholder,
   busy,
   onSend,
   onStop,
 }: {
+  /** Texte proposé (brouillon né d'un ticket) : modifiable, jamais envoyé d'office. */
+  initialText?: string;
   placeholder: string;
   busy: boolean;
   onSend: (text: string) => Promise<boolean>;
   /** Présent pendant la rédaction d'une réponse : le bouton d'envoi devient « Arrêter ». */
   onStop: (() => void) | null;
 }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  const sendKey = useSettings((st) => st.conversations.sendKey);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    // Texte proposé : le curseur se place à la fin, prêt pour compléter la demande.
+    if (el.value) {
+      el.setSelectionRange(el.value.length, el.value.length);
+      el.scrollTop = el.scrollHeight;
+    }
+  }, []);
 
   const submit = async () => {
     if (!text.trim() || busy) return;
@@ -577,7 +642,7 @@ function Composer({
           aria-label="Message"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (isSend(e, sendKey)) {
               e.preventDefault();
               void submit();
             }
@@ -607,7 +672,9 @@ function Composer({
       <p className={styles.hint}>
         {onStop
           ? 'Réponse en cours… Vous pouvez l’arrêter à tout moment ; le texte déjà reçu est conservé.'
-          : 'Entrée pour envoyer · Maj + Entrée pour aller à la ligne'}
+          : sendKey === 'enter'
+            ? 'Entrée pour envoyer · Maj + Entrée pour aller à la ligne'
+            : 'Ctrl + Entrée pour envoyer · Entrée pour aller à la ligne'}
       </p>
     </div>
   );

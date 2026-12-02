@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { prefersReducedMotion } from '../../lib/appearance';
 import { rotatePoint, type FanLayout } from './fanLayout';
 import { CORE_ID, childrenOf, type TreeIndex } from './tree';
 
@@ -17,9 +18,7 @@ export const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-export function prefersReducedMotion(): boolean {
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-}
+export { prefersReducedMotion };
 
 /** Nœuds dans l'ordre parent → enfants : un parent est toujours traité avant ses enfants. */
 function breadthFirst(tree: TreeIndex): string[] {

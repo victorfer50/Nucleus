@@ -1,6 +1,6 @@
-import { BrowserWindow, screen, type Rectangle } from 'electron';
+import { BrowserWindow, nativeTheme, screen, type Rectangle } from 'electron';
 import { join } from 'node:path';
-import type { Theme } from '../shared/types';
+import type { Theme, ThemePreference } from '../shared/types';
 import { APP_ORIGIN } from './policy';
 import type { SettingsStore, WindowState } from './settings';
 
@@ -13,6 +13,12 @@ const CHROME: Record<Theme, { background: string; overlay: string; symbols: stri
 };
 
 const DEFAULT_SIZE = { width: 1440, height: 900 };
+
+/** Thème effectif : celui de Windows quand l'utilisateur a choisi « suivre Windows ». */
+export function resolveTheme(preference: ThemePreference): Theme {
+  if (preference !== 'system') return preference;
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+}
 
 /** Réutilise la position enregistrée seulement si elle est encore visible sur un écran. */
 function initialBounds(saved: WindowState | undefined): Partial<Rectangle> {
@@ -39,7 +45,7 @@ export interface MainWindowOptions {
 }
 
 export function createMainWindow({ settings, devServerUrl, iconPath }: MainWindowOptions): BrowserWindow {
-  const theme = settings.get('theme');
+  const theme = resolveTheme(settings.get('theme'));
   const saved = settings.getWindowState();
   const chrome = CHROME[theme];
 

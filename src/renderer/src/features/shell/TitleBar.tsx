@@ -1,4 +1,4 @@
-import { useDialogs } from '../../stores/dialogs';
+import { usePage } from '../../stores/page';
 import { useLayout } from '../../stores/layout';
 import { useTheme } from '../../stores/theme';
 import { Icon } from '../../ui/Icon';
@@ -16,6 +16,7 @@ export function TitleBar() {
   const leftOpen = useLayout((s) => s.leftOpen);
   const rightOpen = useLayout((s) => s.rightOpen);
   const update = useLayout((s) => s.update);
+  const usage = usePage((s) => s.usage);
   const themeLabel = theme === 'dark' ? 'Passer au thème clair' : 'Passer au thème sombre';
 
   return (
@@ -59,7 +60,17 @@ export function TitleBar() {
         <button
           type="button"
           className={styles.iconButton}
-          onClick={() => useDialogs.getState().open({ kind: 'settings' })}
+          onClick={() => usePage.getState().openUsage()}
+          aria-pressed={usage}
+          aria-label="Consommation"
+          title="Consommation"
+        >
+          <Icon name="chart" />
+        </button>
+        <button
+          type="button"
+          className={styles.iconButton}
+          onClick={() => usePage.getState().openSettings()}
           aria-label="Réglages"
           title="Réglages"
         >

@@ -1,6 +1,6 @@
 // Règles métier des agents et sous-agents : hiérarchie libre dans un projet, héritage de configuration,
 // déplacement sans cycle, suppression d'une branche qui conserve ses conversations.
-import { ROOT_AGENT_DEFAULTS, TOOLS_BY_KIND } from '../../shared/catalog';
+import { ROOT_AGENT_DEFAULTS, type Effort } from '../../shared/catalog';
 import type { Agent, AgentConfigPatch, AgentPatch, NewAgent, RemovalImpact } from '../../shared/types';
 import type { Db } from '../db/connection';
 import { UserError } from '../errors';
@@ -16,6 +16,7 @@ import {
   updateAgentConfig,
   updateAgentRow,
 } from '../db/repositories/agents';
+import { getAgentType } from './agentTypes';
 import { NotFoundError, getProject } from './projects';
 
 export class HierarchyError extends UserError {}
@@ -49,17 +50,25 @@ function checkParent(db: Db, projectId: string, parentId: string | null): void {
   }
 }
 
+/** Réglages donnés à un nouvel agent racine (Réglages › IA › réglages par défaut). */
+export interface AgentDefaults {
+  model: string;
+  effort: Effort | null;
+  maxTokens: number;
+}
+
 /**
- * Crée un agent au bout de l'éventail de son parent.
+ * Crée un agent au bout de l'éventail de son parent, avec les outils par défaut de son type.
  * Un agent racine reçoit les réglages par défaut ; un sous-agent hérite de son parent (décision D10).
  */
-export function createAgent(db: Db, input: NewAgent): Agent {
+export function createAgent(db: Db, input: NewAgent, defaults: AgentDefaults = ROOT_AGENT_DEFAULTS): Agent {
   const id = db.transaction(() => {
     const project = getProject(db, input.projectId);
     if (project.status === 'archived') {
       throw new HierarchyError('Ce projet est archivé : restaurez-le pour y ajouter des agents.');
     }
     checkParent(db, input.projectId, input.parentId);
+    const type = getAgentType(db, input.kind);
     const role = input.role ?? '';
     const isRoot = input.parentId === null;
     return insertAgent(db, {
@@ -70,11 +79,11 @@ export function createAgent(db: Db, input: NewAgent): Agent {
       kind: input.kind,
       position: nextAgentPosition(db, input.projectId, input.parentId),
       config: {
-        model: isRoot ? ROOT_AGENT_DEFAULTS.model : null,
-        effort: isRoot ? ROOT_AGENT_DEFAULTS.effort : null,
-        maxTokens: isRoot ? ROOT_AGENT_DEFAULTS.maxTokens : null,
+        model: isRoot ? defaults.model : null,
+        effort: isRoot ? defaults.effort : null,
+        maxTokens: isRoot ? defaults.maxTokens : null,
         systemPrompt: defaultSystemPrompt(input.name, project.name, role),
-        tools: TOOLS_BY_KIND[input.kind],
+        tools: type.tools,
       },
     });
   })();
@@ -82,7 +91,11 @@ export function createAgent(db: Db, input: NewAgent): Agent {
 }
 
 export function updateAgent(db: Db, id: string, patch: AgentPatch): Agent {
-  if (!updateAgentRow(db, id, patch)) throw new NotFoundError('Cet agent n’existe plus.');
+  db.transaction(() => {
+    getAgent(db, id);
+    if (patch.kind !== undefined) getAgentType(db, patch.kind);
+    updateAgentRow(db, id, patch);
+  })();
   return getAgent(db, id);
 }
 

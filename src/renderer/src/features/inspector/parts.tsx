@@ -1,7 +1,7 @@
 // Éléments communs des fiches de l'inspecteur.
 import type { ReactNode } from 'react';
-import { AGENT_KINDS } from '../../../../shared/catalog';
-import { kindSwatch } from '../../lib/colors';
+import { useTypeOf } from '../../lib/agentTypes';
+import { typeSwatch } from '../../lib/colors';
 import { useTheme } from '../../stores/theme';
 import { Icon } from '../../ui/Icon';
 import { descendantsOf, type TreeIndex } from '../space/tree';
@@ -56,17 +56,17 @@ export function MiniAdd({ label, onClick }: { label: string; onClick: () => void
 
 export function AgentRow({ tree, id, onClick }: { tree: TreeIndex; id: string; onClick: () => void }) {
   const theme = useTheme((s) => s.theme);
+  const typeOf = useTypeOf();
   const node = tree.nodes.get(id);
   if (!node || node.kind !== 'agent') return null;
   const sub = descendantsOf(tree, id).length;
+  const type = typeOf(node.agent.kind);
   return (
     <Row
-      dot={
-        <span className={styles.ringDot} style={{ borderColor: kindSwatch(node.agent.kind, theme).ink }} />
-      }
+      dot={<span className={styles.ringDot} style={{ borderColor: typeSwatch(type, theme).ink }} />}
       title={node.agent.name}
       meta={
-        AGENT_KINDS[node.agent.kind].label +
+        type.name +
         (sub ? ` · ${plural(sub, 'sous-agent', 'sous-agents')}` : '') +
         (node.agent.status === 'paused' ? ' · en pause' : '')
       }

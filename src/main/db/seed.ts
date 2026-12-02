@@ -1,22 +1,23 @@
 // Jeux de données : l'exemple de la maquette (chargé à la demande) et un jeu volumineux pour les tests.
 import {
-  AGENT_KINDS,
+  DEFAULT_AGENT_TYPES,
   ROOT_AGENT_DEFAULTS,
-  TOOLS_BY_KIND,
-  type AgentKind,
   type ColorKey,
+  type DefaultAgentTypeId,
   type Effort,
   type ProjectIcon,
 } from '../../shared/catalog';
 import { defaultSystemPrompt } from '../domain/agents';
+import { ensureDefaultAgentTypes, getAgentType } from '../domain/agentTypes';
 import type { Db } from './connection';
 import { insertAgent } from './repositories/agents';
 import { countProjects, insertProject } from './repositories/projects';
+import { insertExampleUsage, insertStressUsage } from './repositories/usage';
 import { insertExampleConversations, insertStressConversations } from './seedConversations';
 
 interface SeedAgent {
   name: string;
-  kind: AgentKind;
+  kind: DefaultAgentTypeId;
   role: string;
   model?: string;
   effort?: Effort;
@@ -216,7 +217,7 @@ function insertTree(
         effort: agent.effort ?? (isRoot ? ROOT_AGENT_DEFAULTS.effort : null),
         maxTokens: isRoot ? ROOT_AGENT_DEFAULTS.maxTokens : null,
         systemPrompt: defaultSystemPrompt(agent.name, projectName, agent.role),
-        tools: TOOLS_BY_KIND[agent.kind],
+        tools: getAgentType(db, agent.kind).tools,
       },
     });
     count += 1 + insertTree(db, projectId, projectName, agent.children ?? [], id, false);
@@ -224,8 +225,17 @@ function insertTree(
   return count;
 }
 
+function kindsOf(agents: SeedAgent[]): DefaultAgentTypeId[] {
+  return agents.flatMap((a) => [a.kind, ...kindsOf(a.children ?? [])]);
+}
+
 function insertProjects(db: Db, projects: SeedProject[], after?: () => void): void {
   db.transaction(() => {
+    // Les types d'origine supprimés depuis sont recréés : l'exemple en a besoin.
+    ensureDefaultAgentTypes(
+      db,
+      projects.flatMap((p) => kindsOf(p.agents)),
+    );
     projects.forEach((p, position) => {
       const id = insertProject(db, {
         name: p.name,
@@ -243,7 +253,11 @@ function insertProjects(db: Db, projects: SeedProject[], after?: () => void): vo
 /** Charge l'exemple de la maquette (projets, agents et conversations), uniquement dans une base sans projet. */
 export function loadExample(db: Db): boolean {
   if (countProjects(db) > 0) return false;
-  insertProjects(db, EXAMPLE_PROJECTS, () => insertExampleConversations(db));
+  insertProjects(db, EXAMPLE_PROJECTS, () => {
+    insertExampleConversations(db);
+    // Consommation fictive, pour que la page Consommation ait de quoi montrer.
+    insertExampleUsage(db);
+  });
   return true;
 }
 
@@ -255,7 +269,7 @@ export function buildStressProjects(total = 300): SeedProject[] {
   const colors: ColorKey[] = ['violet', 'orange', 'turquoise', 'magenta', 'cyan', 'jaune'];
   const icons: ProjectIcon[] = ['atom', 'rocket', 'layers', 'globe', 'cube', 'bolt'];
   const roots = [16, 10, 8, 8, 6, 6];
-  const kinds = Object.keys(AGENT_KINDS) as AgentKind[];
+  const kinds = DEFAULT_AGENT_TYPES.map((t) => t.id);
   const perProject = Math.floor(total / roots.length);
   return roots.map((rootCount, p) => {
     const budget = p === roots.length - 1 ? total - perProject * (roots.length - 1) : perProject;
@@ -293,6 +307,9 @@ export function buildStressProjects(total = 300): SeedProject[] {
 export function loadStressData(db: Db, total = 300, conversations = 10_000): boolean {
   if (countProjects(db) > 0) return false;
   insertProjects(db, buildStressProjects(total));
-  insertStressConversations(db, conversations);
+  db.transaction(() => {
+    insertStressConversations(db, conversations);
+    insertStressUsage(db);
+  })();
   return true;
 }

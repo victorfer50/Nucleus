@@ -12,6 +12,9 @@ interface AiState {
   setEngine: (engine: AiEngine) => Promise<string | null>;
   /** Renvoie le résultat du test, lisible. */
   test: () => Promise<{ ok: boolean; message: string }>;
+  /** Choisit le programme claude.exe à la main ; renvoie un message d'erreur, ou null. */
+  chooseClaudeCode: () => Promise<string | null>;
+  resetClaudeCode: () => Promise<void>;
 }
 
 const api = () => window.nucleus.ai;
@@ -53,6 +56,24 @@ export const useAi = create<AiState>()((set, get) => ({
       return null;
     } catch (e) {
       return errorMessage(e);
+    }
+  },
+
+  chooseClaudeCode: async () => {
+    try {
+      const status = await api().chooseClaudeCode();
+      if (status) set({ status });
+      return null;
+    } catch (e) {
+      return errorMessage(e);
+    }
+  },
+
+  resetClaudeCode: async () => {
+    try {
+      set({ status: await api().resetClaudeCode() });
+    } catch {
+      // État inchangé.
     }
   },
 

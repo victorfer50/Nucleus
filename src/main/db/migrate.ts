@@ -3,6 +3,9 @@ import init001 from './migrations/001_init.sql?raw';
 import conversationSearch002 from './migrations/002_conversation_search.sql?raw';
 import messageVersions003 from './migrations/003_message_versions.sql?raw';
 import folders004 from './migrations/004_folders.sql?raw';
+import agentTypes005 from './migrations/005_agent_types.sql?raw';
+import usage006 from './migrations/006_usage.sql?raw';
+import integrations007 from './migrations/007_integrations.sql?raw';
 
 export interface Migration {
   version: number;
@@ -16,6 +19,9 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 2, name: 'conversation-search', sql: conversationSearch002 },
   { version: 3, name: 'message-versions', sql: messageVersions003 },
   { version: 4, name: 'folders', sql: folders004 },
+  { version: 5, name: 'agent-types', sql: agentTypes005 },
+  { version: 6, name: 'usage', sql: usage006 },
+  { version: 7, name: 'integrations', sql: integrations007 },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

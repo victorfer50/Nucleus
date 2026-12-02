@@ -1,5 +1,5 @@
 // Règles métier des conversations : portée, création au premier message, épingle, archivage, recherche.
-import { titleFromMessage } from '../../shared/text';
+import { ticketTitle, titleFromMessage } from '../../shared/text';
 import {
   HIGHLIGHT_END,
   HIGHLIGHT_START,
@@ -124,7 +124,8 @@ export function createConversation(db: Db, input: NewConversation): Conversation
     const conversationId = insertConversation(db, {
       projectId: input.projectId,
       agentId: input.agentId,
-      title: titleFromMessage(input.text),
+      title: input.ticket ? ticketTitle(input.ticket) : titleFromMessage(input.text),
+      ticket: input.ticket ?? null,
     });
     insertMessage(db, { conversationId, role: 'user', content: input.text });
     return conversationId;
@@ -151,6 +152,21 @@ export function setConversationArchived(db: Db, id: string, archived: boolean): 
   getConversation(db, id);
   setConversationFlags(db, id, archived ? { status: 'archived', pinned: false } : { status: 'active' });
   return getConversation(db, id);
+}
+
+/**
+ * Archive les conversations actives, non épinglées, sans activité depuis `days` jours
+ * (Réglages › Conversations). Renvoie le nombre de conversations archivées.
+ */
+export function autoArchiveInactive(db: Db, days: number, now = new Date()): number {
+  if (days <= 0) return 0;
+  const cutoff = new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+  return db
+    .prepare(
+      `UPDATE conversations SET status = 'archived', updated_at = ?
+       WHERE status = 'active' AND pinned = 0 AND COALESCE(last_message_at, created_at) < ?`,
+    )
+    .run(now.toISOString(), cutoff).changes;
 }
 
 export function removeConversation(db: Db, id: string): { messages: number } {

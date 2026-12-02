@@ -2,11 +2,12 @@ import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Db } from './connection';
 
-/** daily : copie quotidienne ; pre-migration : avant une mise à jour du schéma ; pre-delete : avant la suppression d'un projet. */
-export type BackupKind = 'daily' | 'pre-migration' | 'pre-delete';
+import type { BackupKind } from '../../shared/types';
+
+export type { BackupKind };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const FILE_RE = /^nucleus-(\d{8}T\d{6}Z)-(daily|pre-migration|pre-delete)\.db$/;
+const FILE_RE = /^nucleus-(\d{8}T\d{6}Z)-(daily|pre-migration|pre-delete|manual|pre-restore)\.db$/;
 
 /** 2026-11-26T10:45:03.120Z → 20261126T104503Z (ordre alphabétique = ordre chronologique). */
 export function backupStamp(date: Date): string {
@@ -50,11 +51,12 @@ export async function backupDatabase(
   dir: string,
   kind: BackupKind,
   now = new Date(),
+  keep = 7,
 ): Promise<string> {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `nucleus-${backupStamp(now)}-${kind}.db`);
   await db.backup(file);
-  pruneBackups(dir, kind);
+  pruneBackups(dir, kind, keep);
   return file;
 }
 
@@ -72,8 +74,13 @@ export function pruneBackups(dir: string, kind: BackupKind, keep = 7): string[] 
 }
 
 /** Sauvegarde quotidienne : seulement si la dernière a plus de 24 h. */
-export async function dailyBackupIfDue(db: Db, dir: string, now = new Date()): Promise<string | null> {
+export async function dailyBackupIfDue(
+  db: Db,
+  dir: string,
+  now = new Date(),
+  keep = 7,
+): Promise<string | null> {
   const last = listBackups(dir).find((b) => b.kind === 'daily');
   if (last && now.getTime() - last.date.getTime() < DAY_MS) return null;
-  return backupDatabase(db, dir, 'daily', now);
+  return backupDatabase(db, dir, 'daily', now, keep);
 }

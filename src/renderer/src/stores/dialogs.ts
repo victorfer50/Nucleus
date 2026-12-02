@@ -2,7 +2,6 @@ import { create } from 'zustand';
 
 export type DialogRequest =
   | { kind: 'project' }
-  | { kind: 'settings' }
   | { kind: 'agent'; projectId: string; parentId: string | null }
   | {
       kind: 'confirm';

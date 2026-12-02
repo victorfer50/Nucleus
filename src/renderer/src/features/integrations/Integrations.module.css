@@ -1,0 +1,239 @@
+/* Réglages › Intégrations */
+
+.mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 2.5px solid var(--ci);
+  background: var(--panel);
+  color: var(--ci);
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  box-shadow: inset -3px -4px 0 rgba(0, 0, 0, 0.1);
+}
+
+.empty {
+  margin: 0;
+  padding: 14px 16px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nameLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 1px;
+}
+
+.main b {
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.main > span {
+  font-size: 12.5px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.main > .rowError {
+  color: var(--danger-text);
+}
+
+.main > .rowMeta {
+  font-size: 11.5px;
+}
+
+.rowActions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.status {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.status[data-status='ok'] {
+  border-color: color-mix(in srgb, var(--turquoise) 50%, transparent);
+  color: var(--text);
+}
+
+.status[data-status='ok'] svg {
+  color: var(--turquoise);
+}
+
+.status[data-status='error'] {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  color: var(--danger-text);
+}
+
+/* Formulaire de connexion */
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background: color-mix(in srgb, var(--brand) 5%, var(--surface));
+}
+
+.editorHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.editorHead > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.editorTitle {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.editorSub {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0 16px;
+}
+
+.fields > * {
+  margin-bottom: 12px;
+}
+
+.hint {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.kind {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kind:hover {
+  border-color: var(--brand);
+}
+
+.kind > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kind b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.kind span span {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.help {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.help b {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.help ol {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+
+.help li + li {
+  margin-top: 3px;
+}
+
+.helpActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.helpActions:empty {
+  display: none;
+}
+
+.warning {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--warning-text);
+}
+
+.formError {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--danger-text);
+}

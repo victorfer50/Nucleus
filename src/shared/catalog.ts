@@ -25,17 +25,86 @@ export const PROJECT_ICON_LABELS: Record<ProjectIcon, string> = {
   hex: 'Hexagone',
 };
 
-/** Type d'agent : détermine sa couleur et son icône dans l'espace (décision D4). */
-export const AGENT_KINDS = {
-  dev: { label: 'Développement', color: 'cyan', icon: 'code' },
-  review: { label: 'Code Review', color: 'magenta', icon: 'eye' },
-  arch: { label: 'Architecture', color: 'violet', icon: 'compass' },
-  docs: { label: 'Documentation', color: 'jaune', icon: 'book' },
-  evo: { label: 'Évolutions', color: 'orange', icon: 'spark' },
-  tests: { label: 'Tests', color: 'turquoise', icon: 'flask' },
-} as const satisfies Record<string, { label: string; color: ColorKey; icon: string }>;
-export type AgentKind = keyof typeof AGENT_KINDS;
-export const AGENT_KIND_KEYS = Object.keys(AGENT_KINDS) as AgentKind[];
+/** Icônes proposées pour un type d'agent (Réglages › Types d'agent). */
+export const AGENT_TYPE_ICONS = [
+  'code',
+  'eye',
+  'compass',
+  'book',
+  'spark',
+  'flask',
+  'bug',
+  'shield',
+  'database',
+  'terminal',
+  'palette',
+  'chart',
+  'server',
+  'cloud',
+  'users',
+  'lock',
+  'mobile',
+  'rocket',
+  'globe',
+  'layers',
+  'cube',
+  'bolt',
+  'leaf',
+  'hex',
+] as const;
+export type AgentTypeIcon = (typeof AGENT_TYPE_ICONS)[number];
+export const AGENT_TYPE_ICON_LABELS: Record<AgentTypeIcon, string> = {
+  code: 'Code',
+  eye: 'Œil',
+  compass: 'Compas',
+  book: 'Livre',
+  spark: 'Étincelle',
+  flask: 'Fiole',
+  bug: 'Bogue',
+  shield: 'Bouclier',
+  database: 'Base de données',
+  terminal: 'Terminal',
+  palette: 'Palette',
+  chart: 'Graphique',
+  server: 'Serveur',
+  cloud: 'Nuage',
+  users: 'Personnes',
+  lock: 'Cadenas',
+  mobile: 'Mobile',
+  rocket: 'Fusée',
+  globe: 'Globe',
+  layers: 'Couches',
+  cube: 'Cube',
+  bolt: 'Éclair',
+  leaf: 'Feuille',
+  hex: 'Hexagone',
+};
+
+/**
+ * Types d'agent d'origine (décision D4), recopiés dans la base par la migration 005 et restaurés si besoin
+ * par l'exemple de la maquette. Ensuite, les types se gèrent dans Réglages › Types d'agent.
+ */
+export const DEFAULT_AGENT_TYPES = [
+  {
+    id: 'dev',
+    name: 'Développement',
+    color: 'cyan',
+    icon: 'code',
+    tools: ['fs.read', 'fs.write', 'shell', 'git'],
+  },
+  { id: 'review', name: 'Code Review', color: 'magenta', icon: 'eye', tools: ['fs.read', 'git'] },
+  { id: 'arch', name: 'Architecture', color: 'violet', icon: 'compass', tools: ['fs.read'] },
+  { id: 'docs', name: 'Documentation', color: 'jaune', icon: 'book', tools: ['fs.read', 'fs.write'] },
+  { id: 'evo', name: 'Évolutions', color: 'orange', icon: 'spark', tools: ['fs.read', 'web'] },
+  { id: 'tests', name: 'Tests', color: 'turquoise', icon: 'flask', tools: ['fs.read', 'fs.write', 'shell'] },
+] as const satisfies readonly {
+  id: string;
+  name: string;
+  color: ColorKey;
+  icon: AgentTypeIcon;
+  tools: readonly ToolKey[];
+}[];
+export type DefaultAgentTypeId = (typeof DEFAULT_AGENT_TYPES)[number]['id'];
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
@@ -78,16 +147,6 @@ export const TOOL_DESCRIPTIONS: Record<ToolKey, string> = {
   web: 'Chercher et lire des pages web',
 };
 
-/** Outils activés par défaut à la création d'un agent, selon son type. */
-export const TOOLS_BY_KIND: Record<AgentKind, ToolKey[]> = {
-  dev: ['fs.read', 'fs.write', 'shell', 'git'],
-  review: ['fs.read', 'git'],
-  arch: ['fs.read'],
-  docs: ['fs.read', 'fs.write'],
-  evo: ['fs.read', 'web'],
-  tests: ['fs.read', 'fs.write', 'shell'],
-};
-
 /** Longueurs maximales des champs texte (vérifiées par le processus principal). */
 export const LIMITS = {
   name: 80,
@@ -98,3 +157,37 @@ export const LIMITS = {
   conversationTitle: 120,
   message: 100_000,
 } as const;
+
+/**
+ * Tarifs publics de l'API Anthropic, en dollars par million de tokens (relevés le 2 décembre 2026).
+ * Ils servent à l'« équivalent API » de la page Consommation : une estimation, jamais une facture
+ * (avec Claude Code et un forfait, rien n'est facturé au token). Écriture dans le cache : durée de 5 minutes.
+ */
+export interface ModelPrice {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** Au-delà de `threshold` tokens d'entrée (cache compris), la requête entière passe à ces tarifs. */
+  long?: { threshold: number; input: number; output: number; cacheRead: number; cacheWrite: number };
+}
+
+export const MODEL_PRICES: Record<string, ModelPrice> = {
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  'claude-haiku-5-5': {
+    input: 0.1,
+    output: 0.5,
+    cacheRead: 0.01,
+    cacheWrite: 0.125,
+    long: { threshold: 100_000, input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625 },
+  },
+  'claude-fable-5-2': { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
+};
+
+/** Moteurs qui ont pu répondre (colonne `engine` du journal de consommation). */
+export const ENGINE_LABELS: Record<string, string> = {
+  'claude-code': 'Claude Code (forfait)',
+  anthropic: 'Clé API Anthropic',
+  fake: 'Simulé (tests)',
+};

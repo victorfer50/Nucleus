@@ -3,7 +3,10 @@ import type {
   Agent,
   AgentConfigPatch,
   AgentPatch,
+  AgentType,
+  AgentTypePatch,
   NewAgent,
+  NewAgentType,
   NewProject,
   Project,
   ProjectPatch,
@@ -50,6 +53,13 @@ interface SpaceState {
   configureAgent: (id: string, patch: AgentConfigPatch) => Promise<void>;
   moveAgent: (id: string, parentId: string | null) => Promise<void>;
   removeAgent: (id: string) => Promise<void>;
+
+  // Types d'agent (Réglages › Types d'agent et IA › instructions communes).
+  createAgentType: (input: NewAgentType) => Promise<AgentType | null>;
+  /** Renvoie false si la modification a été refusée (l'erreur est affichée). */
+  updateAgentType: (id: string, patch: AgentTypePatch) => Promise<boolean>;
+  moveAgentType: (id: string, offset: -1 | 1) => Promise<void>;
+  removeAgentType: (id: string) => Promise<void>;
 }
 
 const api = () => window.nucleus;
@@ -201,6 +211,8 @@ export const useSpace = create<SpaceState>()((set, get) => {
       act(async () => {
         patchData((d) => ({ ...d, agents: d.agents.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
         await api().agents.update(id, patch);
+        // Changer de type change le nombre d'agents de chaque type.
+        if (patch.kind !== undefined) await refresh();
       }),
 
     configureAgent: (id, patch) =>
@@ -230,6 +242,45 @@ export const useSpace = create<SpaceState>()((set, get) => {
           ? ` · ${impact.conversations} conversation${impact.conversations > 1 ? 's' : ''} conservée${impact.conversations > 1 ? 's' : ''}`
           : '';
         toast().show(`« ${agent?.name ?? 'Agent'} » supprimé${kept}`);
+      }),
+
+    createAgentType: (input) =>
+      attempt(async () => {
+        const type = await api().agentTypes.create(input);
+        await refresh();
+        toast().show(`Type « ${type.name} » créé`);
+        return type;
+      }),
+
+    updateAgentType: async (id, patch) => {
+      const done = await attempt(async () => {
+        patchData((d) => ({
+          ...d,
+          agentTypes: d.agentTypes.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        }));
+        await api().agentTypes.update(id, patch);
+        return true;
+      });
+      return done === true;
+    },
+
+    moveAgentType: (id, offset) =>
+      act(async () => {
+        const ids = get().data?.agentTypes.map((t) => t.id) ?? [];
+        const from = ids.indexOf(id);
+        const to = from + offset;
+        if (from < 0 || to < 0 || to >= ids.length) return;
+        [ids[from], ids[to]] = [ids[to]!, ids[from]!];
+        patchData((d) => ({ ...d, agentTypes: ids.map((tid) => d.agentTypes.find((t) => t.id === tid)!) }));
+        await api().agentTypes.reorder(ids);
+      }),
+
+    removeAgentType: (id) =>
+      act(async () => {
+        const name = get().data?.agentTypes.find((t) => t.id === id)?.name ?? 'Type';
+        await api().agentTypes.remove(id);
+        await refresh();
+        toast().show(`Type « ${name} » supprimé`);
       }),
   };
 });

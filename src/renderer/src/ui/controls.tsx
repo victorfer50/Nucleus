@@ -202,21 +202,28 @@ export function Swatches({ value, onChange }: { value: ColorKey; onChange: (colo
   );
 }
 
-export function IconPicker({
+/** Choix d'une icône ; par défaut, les icônes de projet. */
+export function IconPicker<T extends IconName = ProjectIcon>({
   value,
   onChange,
+  icons = PROJECT_ICONS as readonly IconName[] as readonly T[],
+  labels = PROJECT_ICON_LABELS,
+  className,
 }: {
-  value: ProjectIcon;
-  onChange: (icon: ProjectIcon) => void;
+  value: T;
+  onChange: (icon: T) => void;
+  icons?: readonly T[];
+  labels?: Partial<Record<string, string>>;
+  className?: string;
 }) {
   return (
-    <div className={styles.icons} role="group" aria-label="Icône">
-      {PROJECT_ICONS.map((icon) => (
+    <div className={`${styles.icons} ${className ?? ''}`} role="group" aria-label="Icône">
+      {icons.map((icon) => (
         <button
           key={icon}
           type="button"
           className={styles.iconPick}
-          aria-label={`Icône ${PROJECT_ICON_LABELS[icon]}`}
+          aria-label={`Icône ${labels[icon] ?? icon}`}
           aria-pressed={value === icon}
           onClick={() => onChange(icon)}
         >

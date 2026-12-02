@@ -5,6 +5,7 @@ import type {
   ConversationScope,
   ConversationSearchResult,
   ConversationStats,
+  ConversationTicket,
   Folder,
   Message,
   ReplyStart,
@@ -12,6 +13,8 @@ import type {
 } from '../../../shared/types';
 import { DEFAULT_SETTINGS } from '../../../shared/types';
 import { errorMessage } from '../lib/errors';
+import { useDialogs } from './dialogs';
+import { useSettings } from './settings';
 import { useToast } from './toast';
 
 /** Nombre de conversations récentes affichées avant « Afficher toutes ». */
@@ -20,8 +23,17 @@ const PAGE_SIZE = 100;
 
 export type OpenTarget =
   | { kind: 'conversation'; id: string }
-  /** Nouvelle conversation : elle n'existe en base qu'à l'envoi du premier message. */
-  | { kind: 'draft'; projectId: string; agentId: string | null };
+  /**
+   * Nouvelle conversation : elle n'existe en base qu'à l'envoi du premier message.
+   * `text` pré-remplit la saisie (jamais envoyée d'office) ; `ticket` : ticket dont on veut discuter.
+   */
+  | {
+      kind: 'draft';
+      projectId: string;
+      agentId: string | null;
+      text?: string;
+      ticket?: ConversationTicket;
+    };
 
 interface ConversationsState {
   scope: ConversationScope;
@@ -64,7 +76,13 @@ interface ConversationsState {
   loadMore: () => Promise<void>;
 
   openConversation: (id: string) => Promise<void>;
-  openDraft: (projectId: string, agentId: string | null) => void;
+  /** Recharge la conversation ouverte (titre changé hors de l'interface…). */
+  reloadCurrent: () => Promise<void>;
+  openDraft: (
+    projectId: string,
+    agentId: string | null,
+    seed?: { text: string; ticket: ConversationTicket },
+  ) => void;
   close: () => void;
   loadOlder: () => Promise<void>;
   send: (text: string) => Promise<boolean>;
@@ -101,6 +119,8 @@ const sameScope = (a: ConversationScope, b: ConversationScope) =>
 
 let request = 0;
 let sidebarLoaded = false;
+/** Archivages déjà confirmés dans la fenêtre de dialogue. */
+const confirmedArchive = new Set<string>();
 let searchTimer: number | undefined;
 /** Réponses déjà terminées (fin reçue avant le retour de la demande de lancement, en théorie). */
 const finished = new Map<string, Message>();
@@ -249,7 +269,7 @@ export const useConversations = create<ConversationsState>()((set, get) => {
             status: view,
             pinned: active ? false : undefined,
             filed: active ? false : undefined,
-            limit: showAll ? PAGE_SIZE : RECENT_COUNT,
+            limit: showAll ? PAGE_SIZE : useSettings.getState().conversations.recentCount,
           }),
           api().conversations.stats(scope),
           active ? api().folders.list() : Promise.resolve(get().folders),
@@ -317,11 +337,29 @@ export const useConversations = create<ConversationsState>()((set, get) => {
       const open = get().open;
       if (open?.kind !== 'conversation' || open.id !== id) return;
       set({ current: conversation, messages: page.items, olderCursor: page.olderCursor });
+      // Retenue pour Réglages › Général › « Dernière conversation » à l'ouverture.
+      void api()
+        .settings.set('session', { lastConversationId: id })
+        .catch(() => undefined);
     },
 
-    openDraft: (projectId, agentId) =>
+    reloadCurrent: async () => {
+      const current = get().current;
+      if (!current) return;
+      const conversation = await api()
+        .conversations.get(current.id)
+        .catch(() => null);
+      if (conversation && get().current?.id === conversation.id) patch(conversation);
+    },
+
+    openDraft: (projectId, agentId, seed) =>
       set({
-        open: { kind: 'draft', projectId, agentId },
+        open: {
+          kind: 'draft',
+          projectId,
+          agentId,
+          ...(seed ? { text: seed.text, ticket: seed.ticket } : {}),
+        },
         current: null,
         messages: [],
         olderCursor: null,
@@ -348,6 +386,7 @@ export const useConversations = create<ConversationsState>()((set, get) => {
             projectId: open.projectId,
             agentId: open.agentId,
             text,
+            ...(open.ticket ? { ticket: open.ticket } : {}),
           });
           const page = await api().messages.list(conversation.id, null);
           set({
@@ -511,6 +550,23 @@ export const useConversations = create<ConversationsState>()((set, get) => {
     },
 
     setArchived: async (id, archived) => {
+      // Réglages › Général : confirmation demandée avant d'archiver.
+      if (archived && useSettings.getState().general.confirmArchive && !confirmedArchive.delete(id)) {
+        const title =
+          [...get().pinned, ...get().recent, ...get().filed].find((c) => c.id === id)?.title ??
+          get().current?.title;
+        useDialogs.getState().open({
+          kind: 'confirm',
+          title: 'Archiver la conversation ?',
+          body: `« ${title ?? 'Cette conversation'} » quittera la liste ; vous la retrouverez dans « Conversations archivées ».`,
+          confirmLabel: 'Archiver',
+          onConfirm: () => {
+            confirmedArchive.add(id);
+            return get().setArchived(id, true);
+          },
+        });
+        return;
+      }
       const conversation = await attempt(() => api().conversations.setArchived(id, archived));
       if (!conversation) return;
       patch(conversation);

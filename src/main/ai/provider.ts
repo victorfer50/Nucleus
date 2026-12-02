@@ -19,9 +19,20 @@ export interface ChatRequest {
   maxTokens: number;
 }
 
+/** Limite du forfait signalée par le moteur (Claude Code) : avertissement ou refus. */
+export interface PlanLimitSignal {
+  status: string;
+  window: string | null;
+  /** Heure de réinitialisation, en secondes depuis 1970. */
+  resetsAt: number | null;
+  utilization: number | null;
+}
+
 export interface ChatHandlers {
   onText: (delta: string) => void;
   onReasoning: (delta: string) => void;
+  /** Avertissement ou refus lié aux limites du forfait (journal de consommation). */
+  onLimit?: (signal: PlanLimitSignal) => void;
 }
 
 export interface ChatResult {
@@ -34,8 +45,13 @@ export interface ChatResult {
   /** Catégorie du refus, le cas échéant (« cyber », « bio »…). */
   refusalCategory: string | null;
   model: string;
+  /** Tokens d'entrée au total : hors cache + lus dans le cache + écrits dans le cache. */
   inputTokens: number;
   outputTokens: number;
+  /** Part de l'entrée lue dans le cache (0 si inconnue). */
+  cacheReadTokens?: number;
+  /** Part de l'entrée écrite dans le cache (0 si inconnue). */
+  cacheWriteTokens?: number;
 }
 
 export type ProviderErrorKind =

@@ -1,10 +1,20 @@
 import { z } from 'zod';
-import { DEFAULT_SETTINGS, THEMES, type SettingKey, type Settings } from '../shared/types';
+import { COLOR_KEYS, EFFORTS, LIMITS, type ColorKey } from '../shared/catalog';
+import {
+  AUTO_ARCHIVE_DAYS,
+  DEFAULT_SETTINGS,
+  GLOBAL_SHORTCUTS,
+  THEME_PREFERENCES,
+  ZOOM_LEVELS,
+  type SettingKey,
+  type Settings,
+} from '../shared/types';
 import type { Db } from './db/connection';
+import { UserError } from './errors';
 
 /** Schéma de validation de chaque réglage exposé à l'interface. */
 const SETTING_SCHEMAS: { [K in SettingKey]: z.ZodType<Settings[K]> } = {
-  theme: z.enum(THEMES),
+  theme: z.enum(THEME_PREFERENCES),
   layout: z.object({
     leftOpen: z.boolean(),
     rightOpen: z.boolean(),
@@ -12,7 +22,49 @@ const SETTING_SCHEMAS: { [K in SettingKey]: z.ZodType<Settings[K]> } = {
     rightWidth: z.number().int().min(280).max(640),
   }),
   sidebar: z.object({ pinnedCollapsed: z.boolean(), recentCollapsed: z.boolean() }),
+  general: z.object({
+    startupView: z.enum(['space', 'last-conversation']),
+    closeToTray: z.boolean(),
+    globalShortcut: z.enum(GLOBAL_SHORTCUTS).nullable(),
+    confirmArchive: z.boolean(),
+  }),
+  appearance: z.object({
+    zoom: z.union(
+      ZOOM_LEVELS.map((z1) => z.literal(z1)) as [z.ZodLiteral<number>, ...z.ZodLiteral<number>[]],
+    ),
+    reduceMotion: z.boolean(),
+    accent: z.enum(COLOR_KEYS as [ColorKey, ...ColorKey[]]),
+    density: z.enum(['comfortable', 'compact']),
+    showLegend: z.boolean(),
+    showLabels: z.boolean(),
+    chatWidth: z.enum(['narrow', 'normal', 'wide', 'full']),
+  }),
+  conversations: z.object({
+    sendKey: z.enum(['enter', 'ctrl-enter']),
+    reasoning: z.enum(['expanded', 'collapsed', 'hidden']),
+    notify: z.boolean(),
+    showMeta: z.boolean(),
+    recentCount: z.number().int().min(3).max(20),
+    autoTitle: z.enum(['first-message', 'ai']),
+    autoArchiveDays: z.union(
+      AUTO_ARCHIVE_DAYS.map((d) => z.literal(d)) as [z.ZodLiteral<number>, ...z.ZodLiteral<number>[]],
+    ),
+    sound: z.enum(['none', 'chime', 'custom']),
+  }),
+  ai: z.object({
+    defaultModel: z.string().trim().min(1).max(100),
+    defaultEffort: z.enum(EFFORTS).nullable(),
+    defaultMaxTokens: z.number().int().min(1).max(LIMITS.maxTokens),
+    commonInstructions: z.string().max(LIMITS.systemPrompt),
+    projectModel: z.string().trim().min(1).max(100),
+    autoRetry: z.boolean(),
+  }),
+  data: z.object({ backupKeep: z.number().int().min(1).max(60) }),
+  session: z.object({ lastConversationId: z.string().max(64).nullable() }),
 };
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export const settingKeySchema = z.enum(Object.keys(SETTING_SCHEMAS) as [SettingKey, ...SettingKey[]]);
 
@@ -30,6 +82,8 @@ const WINDOW_STATE_KEY = 'internal.window';
 
 export interface SettingsStore {
   get<K extends SettingKey>(key: K): Settings[K];
+  /** Valide une valeur sans l'enregistrer ; lève une UserError lisible si elle ne convient pas. */
+  parse<K extends SettingKey>(key: K, value: unknown): Settings[K];
   /** Valide la valeur ; lève une erreur si elle ne correspond pas au réglage. */
   set<K extends SettingKey>(key: K, value: unknown): Settings[K];
   getWindowState(): WindowState | undefined;
@@ -54,8 +108,17 @@ export function createSettingsStore(db: Db): SettingsStore {
 
   return {
     get(key) {
-      const parsed = SETTING_SCHEMAS[key].safeParse(read(key));
-      return parsed.success ? parsed.data : DEFAULT_SETTINGS[key];
+      // Un réglage enregistré par une version précédente reçoit les valeurs par défaut des champs ajoutés depuis.
+      const raw = read(key);
+      const fallback = DEFAULT_SETTINGS[key];
+      const value = isPlainObject(raw) && isPlainObject(fallback) ? { ...(fallback as object), ...raw } : raw;
+      const parsed = SETTING_SCHEMAS[key].safeParse(value);
+      return parsed.success ? parsed.data : fallback;
+    },
+    parse(key, value) {
+      const parsed = SETTING_SCHEMAS[key].safeParse(value);
+      if (!parsed.success) throw new UserError('Ce réglage n’est pas valide.');
+      return parsed.data;
     },
     set(key, value) {
       const valid = SETTING_SCHEMAS[key].parse(value);

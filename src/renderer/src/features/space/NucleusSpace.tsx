@@ -11,9 +11,10 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { AGENT_KINDS, AGENT_KIND_KEYS } from '../../../../shared/catalog';
-import { kindSwatch, swatch } from '../../lib/colors';
+import { typeLookup, useTypeOf } from '../../lib/agentTypes';
+import { swatch, typeSwatch } from '../../lib/colors';
 import { useConversations } from '../../stores/conversations';
+import { usePage } from '../../stores/page';
 import { useDialogs } from '../../stores/dialogs';
 import { useSpace } from '../../stores/space';
 import { useTheme } from '../../stores/theme';
@@ -54,6 +55,7 @@ function SpaceCanvas() {
   const rotation = useSpace((s) => s.rotation);
   const select = useSpace((s) => s.select);
   const theme = useTheme((s) => s.theme);
+  const typeOf = useTypeOf();
   const { setViewport, getViewport } = useReactFlow();
   const container = useRef<HTMLDivElement>(null);
   const { zoom } = useViewport();
@@ -95,7 +97,9 @@ function SpaceCanvas() {
       const kids = childrenOf(tree, id).length;
       const open = placement.visible && expanded.has(id) && kids > 0;
       const isProject = node.kind === 'project';
-      const colors = isProject ? swatch(node.project.color, theme) : kindSwatch(node.agent.kind, theme);
+      const colors = isProject
+        ? swatch(node.project.color, theme)
+        : typeSwatch(typeOf(node.agent.kind), theme);
       const projectId = isProject ? node.id : node.agent.projectId;
       const agentCount = isProject ? (data?.agents.filter((a) => a.projectId === id).length ?? 0) : 0;
       const size = particleSize(placement.depth);
@@ -110,7 +114,7 @@ function SpaceCanvas() {
           label: nameOf(tree, id),
           sublabel: isProject ? `${agentCount} agent${agentCount > 1 ? 's' : ''}` : null,
           depth: placement.depth,
-          icon: (isProject ? node.project.icon : AGENT_KINDS[node.agent.kind].icon) as IconName,
+          icon: (isProject ? node.project.icon : typeOf(node.agent.kind).icon) as IconName,
           fill: colors.fill,
           ink: isProject ? colors.fill : colors.ink,
           on: colors.on,
@@ -132,7 +136,7 @@ function SpaceCanvas() {
       });
     }
     return [core, ...particles];
-  }, [frames, tree, layout, expanded, selectedId, selectedProject, labelled, theme, data, select]);
+  }, [frames, tree, layout, expanded, selectedId, selectedProject, labelled, theme, data, select, typeOf]);
 
   // Les connexions ne changent que lorsque l'ensemble des particules affichées change.
   const renderedKey = [...frames.keys()].join('|');
@@ -145,7 +149,9 @@ function SpaceCanvas() {
       const parent = node.parentId;
       const anchor = parent === CORE_ID ? null : (tree.nodes.get(parent)?.parentId ?? null);
       const colors =
-        node.kind === 'project' ? swatch(node.project.color, theme) : kindSwatch(node.agent.kind, theme);
+        node.kind === 'project'
+          ? swatch(node.project.color, theme)
+          : typeSwatch(typeOf(node.agent.kind), theme);
       list.push({
         id: `link-${id}`,
         type: 'link',
@@ -161,7 +167,7 @@ function SpaceCanvas() {
       });
     }
     return list;
-  }, [renderedKey, tree, layout, onPath, selectedId, theme]);
+  }, [renderedKey, tree, layout, onPath, selectedId, theme, typeOf]);
 
   // Caméra « suiveuse » : elle cadre la branche regardée en suivant les particules pendant l'animation,
   // si bien que la rotation de l'espace semble se faire autour de la sélection et non du noyau.
@@ -233,7 +239,9 @@ function SpaceCanvas() {
 
   const isEmpty = status === 'ready' && (data?.projects.length ?? 0) === 0;
   // Une conversation ouverte recouvre l'espace : on ne le peint plus (ni débordement, ni travail inutile).
-  const covered = useConversations((s) => s.open !== null);
+  const chatOpen = useConversations((s) => s.open !== null);
+  const pageOpen = usePage((s) => s.settings !== null || s.usage);
+  const covered = chatOpen || pageOpen;
 
   return (
     <div
@@ -284,6 +292,7 @@ function Breadcrumbs() {
   const theme = useTheme((s) => s.theme);
   if (!data) return null;
   const tree = buildTree(data);
+  const typeOf = typeLookup(data.agentTypes);
   const chain =
     selectedId === CORE_ID
       ? []
@@ -309,7 +318,7 @@ function Breadcrumbs() {
         const color =
           node.kind === 'project'
             ? swatch(node.project.color, theme).fill
-            : kindSwatch(node.agent.kind, theme).fill;
+            : typeSwatch(typeOf(node.agent.kind), theme).fill;
         return (
           <span key={id} className={styles.crumbItem}>
             <Icon name="chevron" size={14} className={styles.crumbSep} />
@@ -375,15 +384,24 @@ function Toolbar({ onRecenter }: { onRecenter: () => void }) {
   );
 }
 
+/** Légende : seulement les types portés par des agents des projets affichés, dans l'ordre de la liste. */
 function Legend() {
   const theme = useTheme((s) => s.theme);
+  const data = useSpace((s) => s.data);
+  const shown = useMemo(() => {
+    if (!data) return [];
+    const active = new Set(data.projects.filter((p) => p.status === 'active').map((p) => p.id));
+    const used = new Set(data.agents.filter((a) => active.has(a.projectId)).map((a) => a.kind));
+    return data.agentTypes.filter((t) => used.has(t.id));
+  }, [data]);
+  if (!shown.length) return null;
   return (
     <div className={styles.legend} aria-label="Légende des types d’agents">
       <span className={styles.legendTitle}>Types d’agents</span>
-      {AGENT_KIND_KEYS.map((kind) => (
-        <span key={kind} className={styles.legendRow}>
-          <span className={styles.legendDot} style={{ borderColor: kindSwatch(kind, theme).ink }} />
-          {AGENT_KINDS[kind].label}
+      {shown.map((type) => (
+        <span key={type.id} className={styles.legendRow}>
+          <span className={styles.legendDot} style={{ borderColor: typeSwatch(type, theme).ink }} />
+          {type.name}
         </span>
       ))}
     </div>

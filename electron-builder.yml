@@ -19,6 +19,11 @@ files:
 asarUnpack:
   - '**/*.node'
 
+# Icône de la zone de notification (Réglages › Général › fermer dans la zone de notification).
+extraResources:
+  - from: resources/icon.png
+    to: icon.png
+
 # Les binaires natifs sont précompilés (N-API) : aucune recompilation nécessaire.
 npmRebuild: false
 

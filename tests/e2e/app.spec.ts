@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -54,18 +54,24 @@ test.describe('socle desktop', () => {
       require: 'undefined',
       process: 'undefined',
       api: [
+        'agentTypes',
         'agents',
         'ai',
         'app',
         'conversations',
+        'data',
         'folders',
         'initialTheme',
+        'integrations',
         'messages',
         'projects',
         'settings',
+        'sound',
         'space',
+        'tickets',
+        'usage',
       ],
-      schema: 4,
+      schema: 7,
     });
 
     // Une valeur invalide est refusée par le processus principal.
@@ -460,6 +466,199 @@ test.describe('conversations', () => {
   });
 });
 
+test.describe('page Réglages', () => {
+  test('applique et retient les réglages des différents onglets', async () => {
+    let { app, page } = await launch(dir, { NUCLEUS_AI_PROVIDER: 'fake' });
+    const settings = page.getByTestId('settings');
+    const tab = (name: string) => settings.getByRole('tab', { name });
+    const root = () =>
+      page.evaluate(() => ({
+        brand: document.documentElement.style.getPropertyValue('--brand'),
+        motion: document.documentElement.dataset.motion,
+        density: document.documentElement.dataset.density,
+      }));
+    const zoom = () =>
+      app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.getZoomFactor());
+
+    await page.getByRole('button', { name: 'Charger l’exemple' }).click();
+    await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+    await expect(settings.getByRole('heading', { name: 'Général' })).toBeVisible();
+    await expect(page.getByTestId('space')).toBeHidden();
+    for (const name of [
+      'Général',
+      'Apparence',
+      'Conversations',
+      'IA et modèles',
+      'Types d’agent',
+      'Données',
+      'Raccourcis clavier',
+      'À propos',
+    ]) {
+      await expect(tab(name)).toBeVisible();
+    }
+
+    // Apparence : accent, taille, animations, densité.
+    await tab('Apparence').click();
+    await settings.getByRole('button', { name: 'Couleur Orange' }).click();
+    await settings.getByRole('button', { name: '110 %' }).click();
+    await settings.getByRole('switch', { name: /Réduire les animations/ }).check();
+    await settings.getByRole('button', { name: 'Compacte' }).click();
+    await expect.poll(root).toMatchObject({ motion: 'reduced', density: 'compact' });
+    expect((await root()).brand).not.toBe('');
+    await expect.poll(zoom).toBeCloseTo(1.1);
+
+    // Conversations : touche d'envoi, nombre de « Récentes », réflexion masquée.
+    await tab('Conversations').click();
+    await settings.getByRole('button', { name: 'Ctrl + Entrée' }).click();
+    await settings.getByLabel('Conversations dans « Récentes »').selectOption('3');
+    await settings.getByRole('button', { name: 'Masquée' }).click();
+
+    // IA : instructions communes et modèle des nouveaux agents.
+    await tab('IA et modèles').click();
+    await settings.getByLabel('Instructions communes à tous les agents').fill('Réponds en français.');
+    await settings.getByLabel('Modèle', { exact: true }).selectOption('claude-sonnet-5-5');
+
+    // Données : sauvegarde manuelle ; À propos : schéma de la base.
+    await tab('Données').click();
+    await settings.getByRole('button', { name: 'Sauvegarder maintenant' }).click();
+    await expect(settings.getByTestId('backups')).toContainText('manuelle');
+    await tab('À propos').click();
+    await expect(settings.getByTestId('about-facts')).toContainText('schéma 7');
+    await settings.getByRole('button', { name: 'Retour' }).click();
+    await expect(settings).toBeHidden();
+
+    // Effets visibles : 2 épinglées + 3 récentes, envoi par Ctrl + Entrée, pas de réflexion affichée.
+    const list = page.getByTestId('conversation-list');
+    await expect(list.getByTestId('conversation-item')).toHaveCount(5);
+    await particle(page, 'Projet Alpha').click();
+    await particle(page, 'Agent Documentation').click();
+    await page.getByRole('button', { name: 'Nouvelle conversation avec Agent Documentation' }).click();
+    const chat = page.getByTestId('chat');
+    await expect(chat).toContainText('Ctrl + Entrée pour envoyer');
+    const composer = chat.getByRole('textbox', { name: 'Message' });
+    await composer.fill('Bonjour');
+    await composer.press('Enter');
+    await expect(chat.getByTestId('message')).toHaveCount(0);
+    await composer.press('Control+Enter');
+    await expect(chat.getByTestId('message').nth(1)).toHaveAttribute('data-status', 'complete');
+    await expect(chat.getByTestId('reasoning')).toHaveCount(0);
+
+    // Retenus au redémarrage.
+    await page.waitForTimeout(300);
+    await app.close();
+    ({ app, page } = await launch(dir, { NUCLEUS_AI_PROVIDER: 'fake' }));
+    await expect.poll(root).toMatchObject({ motion: 'reduced', density: 'compact' });
+    await expect.poll(zoom).toBeCloseTo(1.1);
+    await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+    await page.getByTestId('settings').getByRole('tab', { name: 'IA et modèles' }).click();
+    await expect(
+      page.getByTestId('settings').getByLabel('Instructions communes à tous les agents'),
+    ).toHaveValue('Réponds en français.');
+    await app.close();
+  });
+});
+
+test.describe('types d’agent', () => {
+  test('crée, utilise, modifie et supprime un type, avec ses instructions communes', async () => {
+    let { app, page } = await launch(dir);
+    const settings = page.getByTestId('settings');
+    const inspector = page.getByTestId('inspector');
+    const dialog = page.getByRole('dialog');
+    const row = (name: string) => settings.getByTestId('agent-type').filter({ hasText: name });
+    const openTypes = async () => {
+      await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+      await page.getByTestId('settings').getByRole('tab', { name: 'Types d’agent' }).click();
+      await expect(
+        page.getByTestId('settings').getByRole('heading', { name: 'Types d’agent', exact: true }),
+      ).toBeVisible();
+    };
+
+    await page.getByRole('button', { name: 'Charger l’exemple' }).click();
+    await openTypes();
+    await expect(settings.getByTestId('agent-type')).toHaveCount(6);
+    // Les types de l'exemple sont utilisés : ils ne se suppriment pas.
+    await expect(row('Code Review')).toContainText(/\d+ agents?/);
+    await expect(settings.getByRole('button', { name: 'Supprimer « Code Review »' })).toBeDisabled();
+
+    // Création d'un type : nom unique, couleur, icône, outils à la création.
+    await settings.getByRole('button', { name: 'Nouveau type' }).click();
+    const editor = settings.getByRole('form', { name: 'Type d’agent' });
+    await editor.getByLabel('Nom').fill('tests');
+    await editor.getByRole('button', { name: 'Créer le type' }).click();
+    await expect(page.getByTestId('toast')).toContainText('s’appelle déjà « Tests »');
+    await editor.getByLabel('Nom').fill('Sécurité');
+    await editor.getByRole('button', { name: 'Couleur Magenta' }).click();
+    await editor.getByRole('button', { name: 'Icône Bouclier' }).click();
+    await editor.getByRole('button', { name: 'Recherche web' }).click();
+    await editor.getByRole('button', { name: 'Créer le type' }).click();
+    await expect(editor).toBeHidden();
+    await expect(settings.getByTestId('agent-type')).toHaveCount(7);
+    await expect(row('Sécurité')).toContainText('Aucun agent · Lecture des fichiers, Recherche web');
+    await settings.getByRole('button', { name: 'Monter « Sécurité »' }).click();
+    await expect(settings.getByTestId('agent-type').nth(5)).toContainText('Sécurité');
+
+    // Instructions communes du type, depuis sa ligne : Réglages › IA s'ouvre sur ce type.
+    await row('Sécurité').getByRole('button', { name: 'Ajouter des instructions communes' }).click();
+    await settings
+      .getByLabel('Instructions communes aux agents « Sécurité »')
+      .fill('Cherche les failles OWASP.');
+    await expect(settings).toContainText('Types avec des instructions communes : Sécurité.');
+    await settings.getByLabel('S’appliquent à').selectOption({ label: 'Tous les agents' });
+    await expect(settings.getByLabel('Instructions communes à tous les agents')).toHaveValue('');
+    await settings.getByRole('button', { name: 'Retour' }).click();
+
+    // Le type sert à créer un agent : il apparaît dans la liste, l'espace et la légende.
+    await particle(page, 'Projet Alpha').click();
+    await inspector.getByRole('button', { name: 'Ajouter un agent' }).click();
+    await dialog.getByLabel('Nom').fill('Audit');
+    await dialog.getByLabel('Type').selectOption({ label: 'Sécurité' });
+    await dialog.getByRole('button', { name: 'Créer l’agent' }).click();
+    await expect(particle(page, 'Audit')).toBeVisible();
+    await expect(page.getByLabel('Légende des types d’agents')).toContainText('Sécurité');
+    await inspector.getByRole('tab', { name: 'Outils' }).click();
+    await expect(inspector.getByRole('switch', { name: /Recherche web/ })).toBeChecked();
+    await expect(inspector.getByRole('switch', { name: /Terminal/ })).not.toBeChecked();
+    await inspector.getByRole('tab', { name: 'Instructions' }).click();
+    await expect(inspector).toContainText('puis celles du type « Sécurité »');
+    await inspector.getByRole('button', { name: 'Les voir dans les réglages' }).click();
+    await expect(settings.getByLabel('Instructions communes aux agents « Sécurité »')).toHaveValue(
+      'Cherche les failles OWASP.',
+    );
+    await settings.getByRole('button', { name: 'Retour' }).click();
+
+    // Utilisé : suppression impossible ; renommé : l'agent suit.
+    await openTypes();
+    await expect(row('Sécurité')).toContainText('1 agent');
+    await expect(settings.getByRole('button', { name: 'Supprimer « Sécurité »' })).toBeDisabled();
+    await settings.getByRole('button', { name: 'Modifier « Sécurité »' }).click();
+    await editor.getByLabel('Nom').fill('Sécurité applicative');
+    await editor.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(row('Sécurité applicative')).toBeVisible();
+    await settings.getByRole('button', { name: 'Retour' }).click();
+    await expect(inspector).toContainText('Sécurité applicative');
+
+    // L'agent change de type : le type n'est plus utilisé et se supprime, après confirmation.
+    await inspector.getByRole('tab', { name: 'Profil' }).click();
+    await inspector.getByLabel('Type').selectOption({ label: 'Tests' });
+    await expect(page.getByLabel('Légende des types d’agents')).not.toContainText('Sécurité');
+    await openTypes();
+    await expect(row('Sécurité applicative')).toContainText('Aucun agent');
+    await settings.getByRole('button', { name: 'Supprimer « Sécurité applicative »' }).click();
+    await expect(dialog).toContainText('avec ses instructions communes');
+    await dialog.getByRole('button', { name: 'Supprimer le type' }).click();
+    await expect(settings.getByTestId('agent-type')).toHaveCount(6);
+
+    // Tout est en base.
+    await page.waitForTimeout(300);
+    await app.close();
+    ({ app, page } = await launch(dir));
+    await openTypes();
+    await expect(page.getByTestId('settings').getByTestId('agent-type')).toHaveCount(6);
+    await expect(page.getByTestId('settings')).not.toContainText('Sécurité');
+    await app.close();
+  });
+});
+
 test.describe('dossiers de conversations', () => {
   test('crée des dossiers, y range des conversations par glisser-déposer, replie les volets', async () => {
     let { app, page } = await launch(dir);
@@ -541,6 +740,187 @@ test.describe('dossiers de conversations', () => {
     await dialog.getByRole('button', { name: 'Supprimer' }).click();
     await expect(list2.getByTestId('folder')).toHaveCount(0);
     await expect(list2.getByRole('button', { name: 'Afficher toutes les conversations (14)' })).toBeVisible();
+    await app.close();
+  });
+});
+
+test.describe('intégrations de tickets', () => {
+  // Services simulés : aucune requête ne quitte le poste ; les jetons sont fictifs.
+  const FAKE = { NUCLEUS_AI_PROVIDER: 'fake', NUCLEUS_INTEGRATIONS: 'fake' };
+
+  test('connexion, source reliée, tickets filtrés et « Discuter de ce ticket »', async () => {
+    const { app, page } = await launch(dir, FAKE);
+    await page.getByRole('button', { name: 'Charger l’exemple' }).click();
+    await particle(page, 'Projet Beta').click();
+    const inspector = page.getByTestId('inspector');
+    await inspector.getByRole('tab', { name: 'Tickets' }).click();
+    await inspector.getByRole('button', { name: 'Relier une source' }).click();
+    // Aucune connexion : le lien mène aux réglages.
+    await inspector.getByRole('button', { name: 'Réglages › Intégrations' }).click();
+    const settings = page.getByTestId('settings');
+    await expect(settings.getByRole('tab', { name: 'Intégrations' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    await settings.getByRole('button', { name: 'Nouvelle connexion' }).click();
+    await settings.getByRole('button', { name: /^Jira/ }).click();
+    const form = settings.getByRole('form', { name: 'Nouvelle connexion Jira' });
+    await form.getByLabel('Adresse du site').fill('acme');
+    await form.getByLabel('E-mail du compte Atlassian').fill('vous@exemple.fr');
+    // Jeton refusé par le service : rien n'est enregistré.
+    await form.getByLabel('Jeton d’API').fill('jeton-refuse-0000');
+    await form.getByRole('button', { name: 'Tester et enregistrer' }).click();
+    await expect(form.getByRole('alert')).toContainText('Jira refuse les identifiants');
+    await expect(settings.getByTestId('integration')).toHaveCount(0);
+
+    await form.getByLabel('Jeton d’API').fill('ATATT-jeton-de-test-4321');
+    await form.getByRole('button', { name: 'Tester et enregistrer' }).click();
+    const row = settings.getByTestId('integration');
+    await expect(row).toContainText('Jira · acme');
+    await expect(row).toContainText('Connecté en tant que Vous (compte simulé) · jeton …4321');
+    await expect(row.getByTestId('integration-status')).toHaveText('Connectée');
+    const exposed = await page.evaluate(() => window.nucleus.integrations.list());
+    expect(JSON.stringify(exposed)).not.toContain('ATATT');
+    await row.getByRole('button', { name: 'Tester' }).click();
+    await expect(page.getByText('Jira · acme : connexion réussie.')).toBeVisible();
+
+    // Retour au projet : relier le projet Jira « Nucléus ».
+    // Le formulaire resté ouvert propose maintenant la connexion créée.
+    await settings.getByRole('button', { name: 'Retour' }).click();
+    await inspector.getByRole('combobox', { name: 'Projet' }).selectOption({ label: 'Nucléus (NUC)' });
+    await inspector.getByLabel('Filtre JQL supplémentaire (facultatif)').fill('');
+    await inspector.getByRole('button', { name: 'Relier', exact: true }).click();
+    await expect(inspector.getByTestId('ticket-source')).toContainText('8 tickets');
+
+    const items = inspector.getByTestId('ticket-list').getByRole('listitem');
+    // Par défaut, les tickets ouverts ; puis les miens, puis tous, puis une recherche.
+    await expect(items).toHaveCount(6);
+    await inspector.getByRole('button', { name: 'À moi', exact: true }).click();
+    await expect(items).toHaveCount(4);
+    await inspector.getByRole('button', { name: 'Tous', exact: true }).click();
+    await expect(items).toHaveCount(8);
+    await inspector.getByRole('searchbox', { name: 'Chercher un ticket' }).fill('csv');
+    await expect(items).toHaveCount(1);
+    await items.first().getByRole('button').click();
+
+    const detail = inspector.getByTestId('ticket-detail');
+    await expect(
+      detail.getByRole('heading', { name: 'Exporter les rapports mensuels en CSV' }),
+    ).toBeVisible();
+    await expect(detail).toContainText('En tant que responsable');
+    await detail.getByRole('button', { name: 'Discuter de ce ticket' }).click();
+
+    // Le premier message est proposé, pas envoyé.
+    const chat = page.getByTestId('chat');
+    const composer = chat.getByRole('textbox', { name: 'Message' });
+    await expect(composer).toHaveValue(/\*\*NUC-102 — Exporter les rapports mensuels en CSV\*\*/);
+    await expect(composer).toHaveValue(/- Statut : En cours/);
+    await expect(chat.getByTestId('conversation-ticket')).toHaveText('NUC-102');
+    await expect(chat.getByTestId('message')).toHaveCount(0);
+
+    await composer.press('Enter');
+    await expect(
+      chat.getByRole('heading', { name: 'NUC-102 · Exporter les rapports mensuels en CSV' }),
+    ).toBeVisible();
+    await expect(chat.getByTestId('message').nth(1)).toHaveAttribute('data-status', 'complete');
+    await expect(chat.getByTestId('conversation-ticket')).toHaveText('NUC-102');
+
+    // Supprimer la connexion retire la source ; la conversation garde son ticket.
+    await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+    await settings.getByRole('tab', { name: 'Intégrations' }).click();
+    await settings.getByRole('button', { name: 'Supprimer « Jira · acme »' }).click();
+    await page.getByRole('button', { name: 'Supprimer la connexion' }).click();
+    await expect(settings.getByTestId('integration')).toHaveCount(0);
+    await settings.getByRole('button', { name: 'Retour' }).click();
+    await expect(chat.getByTestId('conversation-ticket')).toHaveText('NUC-102');
+    await chat.getByRole('button', { name: 'Espace Nucléus' }).click();
+    await inspector.getByRole('tab', { name: 'Tickets' }).click();
+    await expect(inspector.getByTestId('ticket-source')).toHaveCount(0);
+    await app.close();
+  });
+});
+
+test.describe('page Consommation', () => {
+  test('montre la consommation, la filtre, l’exporte en CSV et mène aux conversations', async () => {
+    const { app, page } = await launch(dir, { NUCLEUS_AI_PROVIDER: 'fake' });
+    const titleBar = page.getByRole('banner');
+    await page.getByRole('button', { name: 'Charger l’exemple' }).click();
+
+    // Une réponse réelle (moteur simulé) s'ajoute à la consommation fictive de l'exemple.
+    await particle(page, 'Projet Gamma').click();
+    await particle(page, 'Agent Architecture').click();
+    await particle(page, 'Migration des données').click();
+    await page.getByRole('button', { name: 'Nouvelle conversation avec Migration des données' }).click();
+    const chat = page.getByTestId('chat');
+    const composer = chat.getByRole('textbox', { name: 'Message' });
+    await composer.fill('Estime le volume à migrer');
+    await composer.press('Enter');
+    await expect(chat.getByTestId('message').nth(1)).toHaveAttribute('data-status', 'complete');
+
+    await titleBar.getByRole('button', { name: 'Consommation' }).click();
+    const usage = page.getByTestId('usage');
+    await expect(usage.getByRole('heading', { name: 'Consommation' })).toBeVisible();
+    await expect(titleBar.getByRole('button', { name: 'Consommation' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(usage.getByTestId('usage-stats')).toContainText('Tokens traités');
+    await expect(usage.getByTestId('usage-stats')).toContainText('vs 30 j précédents');
+    await expect(usage.getByTestId('usage-projects')).toContainText('Projet Alpha');
+    await expect(usage.getByTestId('usage-agents')).toContainText('Migration des données');
+    await expect(usage.getByTestId('usage-limits')).toContainText('Limite atteinte');
+    await expect(usage.getByTestId('usage-timeline').locator('svg')).toBeVisible();
+    const rows = usage.getByTestId('usage-requests').locator('tbody tr');
+    await expect(rows.filter({ hasText: 'Estime le volume à migrer' }).first()).toContainText(
+      'Simulé (tests)',
+    );
+
+    // Filtre par moteur : seules les requêtes du moteur simulé restent, partout sur la page.
+    await usage.getByLabel('Moteur', { exact: true }).selectOption({ label: 'Simulé (tests)' });
+    await expect(usage.getByTestId('usage-projects').locator('li')).toHaveCount(1);
+    await expect(usage.getByTestId('usage-projects')).toContainText('Projet Gamma');
+    const count = await rows.count();
+    expect(count).toBeGreaterThan(0);
+    for (let i = 0; i < count; i++) await expect(rows.nth(i)).toContainText('Simulé (tests)');
+    await usage.getByRole('button', { name: '7 j' }).click();
+    await expect(usage.getByRole('button', { name: '7 j' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(usage.getByTestId('usage-stats')).toContainText('vs 7 j précédents');
+    await usage.getByRole('button', { name: 'Retirer les filtres' }).click();
+    await expect(usage.getByLabel('Moteur', { exact: true })).toHaveValue('');
+
+    // Export CSV : la boîte d'enregistrement est remplacée par un chemin fixe.
+    const file = join(dir, 'consommation.csv');
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as never;
+    }, file);
+    await usage.getByRole('button', { name: 'Exporter en CSV' }).first().click();
+    await expect(page.getByText(`Consommation exportée : ${file}`)).toBeVisible();
+    const csv = readFileSync(file, 'utf8');
+    expect(csv.startsWith('﻿Date;Requête;Moteur;Modèle;Projet;Agent;Conversation')).toBe(true);
+    expect(csv).toContain('Estime le volume à migrer');
+
+    // Volets masqués : la page occupe toute la largeur.
+    await titleBar.getByRole('button', { name: 'Afficher ou masquer les conversations' }).click();
+    await titleBar.getByRole('button', { name: 'Afficher ou masquer le panneau d’informations' }).click();
+    expect((await usage.boundingBox())!.width).toBeGreaterThan(900);
+    await titleBar.getByRole('button', { name: 'Afficher ou masquer les conversations' }).click();
+    await titleBar.getByRole('button', { name: 'Afficher ou masquer le panneau d’informations' }).click();
+
+    // Une conversation coûteuse s'ouvre d'un clic ; « Réglages » remplace la page, « Retour » la ferme.
+    const top = usage.getByTestId('usage-conversations').getByRole('button').first();
+    const title = (await top.locator('b').textContent())!;
+    await top.click();
+    await expect(usage).toBeHidden();
+    await expect(chat.getByRole('heading', { name: title })).toBeVisible();
+    await titleBar.getByRole('button', { name: 'Consommation' }).click();
+    await titleBar.getByRole('button', { name: 'Réglages', exact: true }).click();
+    await expect(page.getByTestId('settings')).toBeVisible();
+    await expect(page.getByTestId('usage')).toBeHidden();
+    await titleBar.getByRole('button', { name: 'Consommation' }).click();
+    await expect(page.getByTestId('settings')).toBeHidden();
+    await page.getByTestId('usage').getByRole('button', { name: 'Retour' }).click();
+    await expect(page.getByTestId('usage')).toBeHidden();
     await app.close();
   });
 });
@@ -680,7 +1060,8 @@ test.describe('intégration IA', () => {
     await particle(page, 'Agent Documentation').click();
 
     await page.getByRole('button', { name: 'Réglages', exact: true }).click();
-    let dialog = page.getByRole('dialog');
+    let dialog = page.getByTestId('settings');
+    await dialog.getByRole('tab', { name: 'IA et modèles' }).click();
     await dialog.getByRole('button', { name: 'Claude Code (forfait)' }).click();
     await expect(dialog.getByTestId('ai-status')).toHaveText('Prêt · forfait team (Exemple SA)');
     await expect(dialog.getByTestId('claude-code-path')).toContainText('version 2.1.999');
@@ -688,7 +1069,8 @@ test.describe('intégration IA', () => {
     await expect(dialog.getByRole('status')).toHaveText(
       'Claude Code est prêt : connecté au forfait team (Exemple SA).',
     );
-    await dialog.getByRole('button', { name: 'Fermer' }).click();
+    await dialog.getByRole('button', { name: 'Retour' }).click();
+    await expect(dialog).toBeHidden();
 
     const inspector = page.getByRole('complementary', { name: 'Informations' });
     await inspector.getByRole('tab', { name: 'Modèle' }).click();
@@ -719,7 +1101,8 @@ test.describe('intégration IA', () => {
     await app.close();
     ({ app, page } = await launch(dir, FAKE_CC));
     await page.getByRole('button', { name: 'Réglages', exact: true }).click();
-    dialog = page.getByRole('dialog');
+    dialog = page.getByTestId('settings');
+    await dialog.getByRole('tab', { name: 'IA et modèles' }).click();
     await expect(dialog.getByRole('button', { name: 'Claude Code (forfait)' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -739,7 +1122,8 @@ test.describe('intégration IA', () => {
     await expect(chat.getByRole('alert')).toContainText('Ajoutez votre clé API Anthropic dans les réglages');
 
     await chat.getByRole('button', { name: 'Ouvrir les réglages' }).click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByTestId('settings');
+    await expect(dialog.getByRole('tab', { name: 'IA et modèles' })).toHaveAttribute('aria-selected', 'true');
     await expect(dialog.getByTestId('ai-status')).toHaveText('Aucune clé enregistrée');
     // Clé de test fictive : enregistrée puis supprimée, jamais envoyée au réseau.
     await dialog.getByLabel('Clé API').fill('sk-ant-test-000000000000000000');

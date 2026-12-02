@@ -15,11 +15,14 @@
   overflow: hidden;
 }
 
+/* Colonnes fixées : un volet masqué (display: none) ne décale pas la zone centrale. */
 .left {
+  grid-column: 1;
   border-right: 1px solid var(--line);
 }
 
 .right {
+  grid-column: 3;
   border-left: 1px solid var(--line);
 }
 
@@ -29,6 +32,7 @@
 }
 
 .center {
+  grid-column: 2;
   position: relative;
   /* Contexte isolé : rien de l'espace (particules, conversation) ne déborde de la zone centrale. */
   isolation: isolate;
@@ -50,7 +54,7 @@
 
 .resizer:hover,
 .resizer:active {
-  background: color-mix(in srgb, var(--violet) 35%, transparent);
+  background: color-mix(in srgb, var(--brand) 35%, transparent);
 }
 
 .resizerLeft {
