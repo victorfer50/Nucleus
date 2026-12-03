@@ -11,6 +11,7 @@ interface ProjectRow {
   icon: ProjectIcon;
   status: Project['status'];
   position: number;
+  folder_path: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -23,6 +24,7 @@ const toProject = (r: ProjectRow): Project => ({
   icon: r.icon,
   status: r.status,
   position: r.position,
+  folderPath: r.folder_path,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -52,16 +54,36 @@ export interface ProjectInsert {
   color: ColorKey;
   icon: ProjectIcon;
   position?: number;
+  folderPath?: string | null;
 }
 
 export function insertProject(db: Db, input: ProjectInsert): string {
   const id = uuidv7();
   const now = nowIso();
   db.prepare(
-    `INSERT INTO projects (id, name, description, color, icon, position, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, input.name, input.description ?? '', input.color, input.icon, input.position ?? 0, now, now);
+    `INSERT INTO projects (id, name, description, color, icon, position, folder_path, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.name,
+    input.description ?? '',
+    input.color,
+    input.icon,
+    input.position ?? 0,
+    input.folderPath ?? null,
+    now,
+    now,
+  );
   return id;
+}
+
+/** Relie le projet à un dossier (ou le détache avec null). */
+export function setProjectFolderPath(db: Db, id: string, folderPath: string | null): boolean {
+  return (
+    db
+      .prepare('UPDATE projects SET folder_path = ?, updated_at = ? WHERE id = ?')
+      .run(folderPath, nowIso(), id).changes > 0
+  );
 }
 
 /** Colonnes modifiables : la clé du patch donne la colonne, jamais une saisie libre. */

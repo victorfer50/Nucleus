@@ -6,13 +6,19 @@ import {
   type ColorKey,
   type ProjectIcon,
 } from '../../../../shared/catalog';
+import {
+  PROJECT_FOLDER_NAME_MAX,
+  projectFolderNameProblem,
+  projectFolderSlug,
+} from '../../../../shared/projectFolder';
+import type { ProjectFolderPlan, ProjectsRootInfo } from '../../../../shared/types';
 import { errorMessage } from '../../lib/errors';
 import { typeLookup } from '../../lib/agentTypes';
 import { swatch, typeSwatch } from '../../lib/colors';
 import { useDialogs, type DialogRequest } from '../../stores/dialogs';
 import { useSpace } from '../../stores/space';
 import { useTheme } from '../../stores/theme';
-import { Button, Field, IconPicker, Swatches, controlStyles } from '../../ui/controls';
+import { Button, Field, IconPicker, Swatches, Switch, controlStyles } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { AgentDesignDialog } from '../agents/AgentDesignDialog';
 import styles from './Dialogs.module.css';
@@ -98,12 +104,23 @@ function ProjectDialog({ close }: { close: () => void }) {
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const colors = swatch(color, theme);
+  const folder = useNewProjectFolder(name);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || busy) return;
+    if (!name.trim() || busy || (folder.on && folder.problem)) return;
     setBusy(true);
-    const created = await createProject({ name: name.trim(), description: description.trim(), color, icon });
+    const folderName = folder.on ? await folder.finalName() : null;
+    const created = await createProject(
+      {
+        name: name.trim(),
+        description: description.trim(),
+        color,
+        icon,
+        folder: folderName === null ? null : { name: folderName },
+      },
+      { git: folderName !== null && folder.git },
+    );
     setBusy(false);
     if (created) close();
   };
@@ -149,13 +166,117 @@ function ProjectDialog({ close }: { close: () => void }) {
       <Field label="Icône">
         <IconPicker value={icon} onChange={setIcon} />
       </Field>
+      <FolderFields folder={folder} />
       <footer className={styles.actions}>
         <Button onClick={close}>Annuler</Button>
-        <Button type="submit" variant="primary" disabled={!name.trim() || busy}>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={!name.trim() || busy || (folder.on && !!folder.problem)}
+        >
           Créer le projet
         </Button>
       </footer>
     </form>
+  );
+}
+
+/** Dossier d'un nouveau projet : nom proposé d'après le projet (modifiable), chemin prévu, dépôt Git. */
+function useNewProjectFolder(projectName: string) {
+  const [on, setOn] = useState(true);
+  const [git, setGit] = useState(false);
+  // null = nom proposé d'après le nom du projet ; sinon, le nom saisi.
+  const [typed, setTyped] = useState<string | null>(null);
+  const [root, setRoot] = useState<ProjectsRootInfo | null>(null);
+  const [plan, setPlan] = useState<{ key: string; value: ProjectFolderPlan } | null>(null);
+  const key = JSON.stringify([projectName.trim(), typed]);
+
+  useEffect(() => {
+    void window.nucleus.projects.root().then(setRoot, () => setRoot(null));
+  }, []);
+
+  // Chemin prévu et dossier déjà existant : vérifiés par le processus principal, après une pause dans la frappe.
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      window.nucleus.projects.planFolder(projectName.trim(), typed).then(
+        (value) => live && setPlan({ key, value }),
+        () => live && setPlan(null),
+      );
+    }, 180);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [on, projectName, typed, key]);
+
+  const current = plan?.key === key ? plan.value : null;
+  const name = typed ?? current?.name ?? projectFolderSlug(projectName);
+  const separator = root?.path.includes('/') && !root.path.includes('\\') ? '/' : '\\';
+  const path = current?.path ?? (root ? root.path.replace(/[\\/]+$/, '') + separator + name : '');
+  const problem = (typed !== null ? projectFolderNameProblem(typed) : null) ?? current?.problem ?? null;
+  const gitAvailable = root?.gitAvailable ?? false;
+
+  return {
+    on,
+    setOn,
+    git: git && gitAvailable,
+    setGit,
+    gitAvailable,
+    name,
+    setName: setTyped,
+    path,
+    problem,
+    /** Nom retenu à la création : le nom proposé est recalculé, un dossier a pu apparaître entre-temps. */
+    finalName: async () => {
+      if (typed !== null) return typed;
+      const fresh = await window.nucleus.projects.planFolder(projectName.trim(), null).catch(() => null);
+      return fresh?.name ?? name;
+    },
+  };
+}
+
+function FolderFields({ folder }: { folder: ReturnType<typeof useNewProjectFolder> }) {
+  return (
+    <div className={styles.folderBox}>
+      <Switch
+        label="Créer un dossier pour ce projet"
+        description="À l’emplacement choisi dans Réglages › Général."
+        checked={folder.on}
+        onChange={folder.setOn}
+      />
+      {folder.on && (
+        <>
+          <Field label="Nom du dossier" htmlFor="dialog-folder" error={folder.problem}>
+            <input
+              id="dialog-folder"
+              className={`${controlStyles.input} ${styles.mono}`}
+              value={folder.name}
+              maxLength={PROJECT_FOLDER_NAME_MAX}
+              spellCheck={false}
+              onChange={(e) => folder.setName(e.target.value)}
+            />
+          </Field>
+          {folder.path && (
+            <p className={styles.folderPath} data-testid="folder-preview" title={folder.path}>
+              {folder.path}
+            </p>
+          )}
+          <Switch
+            label="Initialiser un dépôt Git"
+            description={
+              folder.gitAvailable
+                ? 'Lance « git init » dans le dossier : sans commit ni dépôt distant.'
+                : 'Git n’est pas installé sur ce poste.'
+            }
+            checked={folder.git}
+            disabled={!folder.gitAvailable}
+            onChange={folder.setGit}
+          />
+        </>
+      )}
+    </div>
   );
 }
 

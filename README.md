@@ -44,7 +44,8 @@ Les données sont stockées dans `%APPDATA%\Nucléus` :
 
 Réglages › Données permet de sauvegarder, restaurer, exporter, importer ou tout effacer.
 
-En développement, la variable `NUCLEUS_USER_DATA` permet d’utiliser un autre dossier.
+En développement, la variable `NUCLEUS_USER_DATA` permet d’utiliser un autre dossier ; les dossiers des
+projets se créent alors par défaut dans son sous-dossier `Projets`, jamais dans les Documents.
 `NUCLEUS_SEED=stress` charge 300 agents et 10 000 conversations de test dans une base vide.
 `NUCLEUS_AI_PROVIDER=fake` remplace Anthropic par un fournisseur simulé (réponses sans réseau ni clé).
 `NUCLEUS_INTEGRATIONS=fake` remplace Jira, Azure DevOps, Trello et Gemini par un serveur simulé (jetons fictifs).
@@ -89,6 +90,18 @@ d’Anthropic (rien n’est facturé au token avec un forfait). Filtres par pér
 sous-agents), moteur et modèle ; courbe, répartition par modèle, classements par projet, agent et type, moments
 d’activité, conversations les plus coûteuses, limites du forfait signalées par Claude Code et détail des
 requêtes, exportable en CSV pour un tableur.
+
+## Dossiers des projets
+
+Chaque nouveau projet peut avoir son propre dossier sur le disque, pour y ranger son code ou un dépôt Git. Il
+se crée dans l’emplacement choisi dans Réglages › Général › **Dossiers des projets** (par défaut
+`Documents\Nucléus`), sous un nom tiré du projet : « Projet Alpha » donne `projet-alpha`. La fenêtre
+« Nouveau projet » montre le chemin, permet de changer le nom ou de ne pas créer de dossier, et peut lancer
+`git init` (sans commit ni dépôt distant). La section **Dossier** de la fiche d’un projet l’ouvre dans
+l’Explorateur, copie son chemin, relie un autre dossier ou en crée un pour un projet qui n’en a pas.
+
+Nucléus ne supprime, ne déplace ni ne renomme jamais un dossier : renommer ou supprimer un projet laisse son
+dossier intact.
 
 ## Intégrations de tickets
 

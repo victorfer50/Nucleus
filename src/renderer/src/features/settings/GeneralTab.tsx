@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { GLOBAL_SHORTCUTS } from '../../../../shared/types';
+import { GLOBAL_SHORTCUTS, type ProjectsRootInfo } from '../../../../shared/types';
 import { errorMessage } from '../../lib/errors';
 import { useSettings } from '../../stores/settings';
 import { useToast } from '../../stores/toast';
-import { Segmented, Switch, controlStyles } from '../../ui/controls';
+import { Button, Segmented, Switch, controlStyles } from '../../ui/controls';
 import { Row, Section } from './parts';
 import styles from './Settings.module.css';
 
@@ -87,6 +87,8 @@ export function GeneralTab() {
         </Row>
       </Section>
 
+      <ProjectsFolderSection />
+
       <Section title="Confirmations">
         <Switch
           label="Confirmer avant d’archiver une conversation"
@@ -96,5 +98,83 @@ export function GeneralTab() {
         />
       </Section>
     </>
+  );
+}
+
+/** Emplacement où se crée le dossier de chaque nouveau projet ; il se choisit dans le sélecteur de Windows. */
+function ProjectsFolderSection() {
+  const [root, setRoot] = useState<ProjectsRootInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void window.nucleus.projects.root().then(setRoot, () => setRoot(null));
+  }, []);
+
+  const run = async (action: () => Promise<ProjectsRootInfo | null>, done?: string) => {
+    setBusy(true);
+    try {
+      const next = await action();
+      if (next) {
+        setRoot(next);
+        if (done) useToast.getState().show(done);
+      }
+    } catch (e) {
+      useToast.getState().error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const api = window.nucleus.projects;
+  return (
+    <Section title="Dossiers des projets">
+      <Row
+        label="Emplacement"
+        description={
+          <>
+            <span className={styles.mono} data-testid="projects-root">
+              {root?.path ?? '…'}
+            </span>
+            {root?.isDefault && ' (par défaut)'}
+            {root && !root.exists && ' · créé avec le premier dossier de projet'}
+          </>
+        }
+      >
+        <Button
+          disabled={busy}
+          onClick={() => void run(() => api.chooseRoot(), 'Emplacement des projets modifié')}
+        >
+          Choisir…
+        </Button>
+        <Button
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              await api.openRoot();
+              return api.root();
+            })
+          }
+        >
+          Ouvrir
+        </Button>
+      </Row>
+      <div className={styles.stack}>
+        <p className={styles.note}>
+          Chaque nouveau projet peut avoir son propre dossier à cet emplacement, nommé d’après le projet, pour
+          y ranger son code ou un dépôt Git. Changer d’emplacement vaut pour les nouveaux projets : les
+          dossiers existants ne bougent pas. Nucléus ne supprime, ne déplace ni ne renomme jamais un dossier.
+        </p>
+        {root && !root.isDefault && (
+          <div className={styles.actions}>
+            <Button
+              disabled={busy}
+              onClick={() => void run(() => api.resetRoot(), 'Emplacement par défaut rétabli')}
+            >
+              Revenir à l’emplacement par défaut
+            </Button>
+          </div>
+        )}
+      </div>
+    </Section>
   );
 }

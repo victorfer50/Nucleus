@@ -29,7 +29,10 @@ import type {
   NewConversation,
   NewProject,
   Project,
+  ProjectFolderInfo,
+  ProjectFolderPlan,
   ProjectPatch,
+  ProjectsRootInfo,
   RemovalImpact,
   SettingKey,
   Settings,
@@ -77,6 +80,19 @@ export interface IpcContract {
   'projects:restore': { args: [id: string]; result: Project };
   'projects:removal-impact': { args: [id: string]; result: RemovalImpact };
   'projects:remove': { args: [id: string]; result: RemovalImpact };
+  'projects:root': { args: []; result: ProjectsRootInfo };
+  'projects:choose-root': { args: []; result: ProjectsRootInfo | null };
+  'projects:reset-root': { args: []; result: ProjectsRootInfo };
+  'projects:open-root': { args: []; result: void };
+  'projects:plan-folder': {
+    args: [projectName: string, folderName: string | null];
+    result: ProjectFolderPlan;
+  };
+  'projects:folder-info': { args: [id: string]; result: ProjectFolderInfo };
+  'projects:create-folder': { args: [id: string, folderName: string | null]; result: Project };
+  'projects:choose-folder': { args: [id: string]; result: Project | null };
+  'projects:open-folder': { args: [id: string]; result: void };
+  'projects:git-init': { args: [id: string]; result: ProjectFolderInfo };
   'agents:create': { args: [input: NewAgent]; result: Agent };
   'agents:update': { args: [id: string, patch: AgentPatch]; result: Agent };
   'agents:configure': { args: [id: string, patch: AgentConfigPatch]; result: Agent };
@@ -206,8 +222,23 @@ export interface NucleusApi {
     archive(id: string): Promise<Project>;
     restore(id: string): Promise<Project>;
     removalImpact(id: string): Promise<RemovalImpact>;
-    /** Définitif : le projet, ses agents et ses conversations (une sauvegarde est faite avant). */
+    /** Définitif : le projet, ses agents et ses conversations (une sauvegarde est faite avant). Son dossier reste. */
     remove(id: string): Promise<RemovalImpact>;
+    /** Emplacement des dossiers des projets. */
+    root(): Promise<ProjectsRootInfo>;
+    /** Sélecteur de dossiers de Windows ; null si l'utilisateur annule. */
+    chooseRoot(): Promise<ProjectsRootInfo | null>;
+    resetRoot(): Promise<ProjectsRootInfo>;
+    openRoot(): Promise<void>;
+    /** Dossier prévu pour un nouveau projet (`folderName` null = nom proposé). */
+    planFolder(projectName: string, folderName: string | null): Promise<ProjectFolderPlan>;
+    folderInfo(id: string): Promise<ProjectFolderInfo>;
+    /** Crée le dossier d'un projet qui n'en a pas (`folderName`), ou recrée son dossier disparu (null). */
+    createFolder(id: string, folderName: string | null): Promise<Project>;
+    /** Relie un dossier existant choisi dans le sélecteur de Windows ; null si l'utilisateur annule. */
+    chooseFolder(id: string): Promise<Project | null>;
+    openFolder(id: string): Promise<void>;
+    gitInit(id: string): Promise<ProjectFolderInfo>;
   };
   agents: {
     create(input: NewAgent): Promise<Agent>;

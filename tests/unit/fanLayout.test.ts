@@ -28,6 +28,7 @@ function project(id: string, position: number, status: Project['status'] = 'acti
     icon: 'atom',
     status,
     position,
+    folderPath: null,
     createdAt: T,
     updatedAt: T,
   };

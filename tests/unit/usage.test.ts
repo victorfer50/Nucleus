@@ -104,7 +104,7 @@ describe('migration du journal (schéma 6)', () => {
     message.run('m4', 'assistant', 'claude-code', 'streaming', null, null, NOW);
     message.run('m5', 'assistant', null, 'complete', null, null, NOW);
 
-    expect(await migrate(old)).toEqual([6, 7, 8]);
+    expect(await migrate(old)).toEqual([6, 7, 8, 9]);
     const rows = old.prepare('SELECT * FROM usage_events ORDER BY id').all() as Record<string, unknown>[];
     expect(rows.map((r) => r.id)).toEqual(['h-m2', 'h-m3']);
     expect(rows[0]).toMatchObject({

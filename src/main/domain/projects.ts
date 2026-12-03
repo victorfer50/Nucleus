@@ -8,6 +8,7 @@ import {
   findProject,
   insertProject,
   nextProjectPosition,
+  setProjectFolderPath,
   setProjectStatus,
   updateProjectRow,
 } from '../db/repositories/projects';
@@ -20,8 +21,18 @@ export function getProject(db: Db, id: string): Project {
   return project;
 }
 
-export function createProject(db: Db, input: NewProject): Project {
-  const id = db.transaction(() => insertProject(db, { ...input, position: nextProjectPosition(db) }))();
+/** Crée le projet ; `folderPath` = dossier déjà créé sur le disque pour lui (sinon aucun). */
+export function createProject(db: Db, input: NewProject, folderPath: string | null = null): Project {
+  const { name, description, color, icon } = input;
+  const id = db.transaction(() =>
+    insertProject(db, { name, description, color, icon, folderPath, position: nextProjectPosition(db) }),
+  )();
+  return getProject(db, id);
+}
+
+/** Relie le projet à un dossier du disque ; le dossier précédent n'est pas touché. */
+export function setProjectFolder(db: Db, id: string, folderPath: string | null): Project {
+  if (!setProjectFolderPath(db, id, folderPath)) throw new NotFoundError('Ce projet n’existe plus.');
   return getProject(db, id);
 }
 

@@ -94,7 +94,7 @@ function CoreView({ tree }: { tree: TreeIndex }) {
               <Button
                 variant="quietDanger"
                 icon="trash"
-                onClick={() => void askRemoveProject(p.id, p.name)}
+                onClick={() => void askRemoveProject(p)}
                 aria-label={`Supprimer ${p.name}`}
                 title="Supprimer définitivement"
               />

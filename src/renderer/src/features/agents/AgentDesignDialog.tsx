@@ -60,6 +60,8 @@ export function AgentDesignDialog({
   const [request, setRequest] = useState('');
   const [note, setNote] = useState('');
   const [plan, setPlan] = useState<AgentPlan | null>(null);
+  /** Demande (et précisions d'affinage) telle qu'envoyée pour la proposition affichée. */
+  const [asked, setAsked] = useState<Asked | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   /** Vrai pendant que l'utilisateur modifie sa demande (une proposition peut déjà exister). */
   const [editing, setEditing] = useState(true);
@@ -104,19 +106,25 @@ export function AgentDesignDialog({
     setError(null);
     // L'affinage part de ce que l'utilisateur a gardé (noms et types modifiés compris).
     const kept = plan ? selectedAgents(plan.agents, selected) : [];
+    const sentRequest = request.trim();
+    const sentNote = note.trim();
     try {
       const result = await window.nucleus.agents.design({
         requestId: id,
         projectId,
         parentId,
-        request: request.trim(),
+        request: sentRequest,
         refine:
           refine && plan
-            ? { plan: { summary: plan.summary, agents: kept.length ? kept : plan.agents }, note: note.trim() }
+            ? { plan: { summary: plan.summary, agents: kept.length ? kept : plan.agents }, note: sentNote }
             : null,
       });
       if (pending.current !== id) return;
       setPlan(result);
+      setAsked((previous) => ({
+        request: sentRequest,
+        notes: refine ? [...(previous?.notes ?? []), sentNote] : [],
+      }));
       setSelected(new Set(allKeys(result.agents)));
       setEditing(false);
       if (refine) setNote('');
@@ -249,6 +257,7 @@ export function AgentDesignDialog({
         </form>
       ) : (
         <>
+          {asked && <AskedRequest asked={asked} />}
           {plan.summary && <p className={styles.summary}>{plan.summary}</p>}
           <ul className={styles.plan} aria-label="Proposition de l’IA">
             {plan.agents.map((agent) => (
@@ -313,6 +322,55 @@ export function AgentDesignDialog({
         </>
       )}
     </div>
+  );
+}
+
+interface Asked {
+  request: string;
+  /** Précisions données avec « Affiner », dans l'ordre. */
+  notes: string[];
+}
+
+/** Rappel de la demande au-dessus de la proposition : deux lignes, « Voir plus » pour la relire en entier. */
+function AskedRequest({ asked }: { asked: Asked }) {
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const text = useRef<HTMLParagraphElement>(null);
+
+  // Le texte dépasse-t-il les deux lignes ? Mesuré replié, à chaque changement de taille.
+  useEffect(() => {
+    const element = text.current;
+    if (!element || open) return;
+    const observer = new ResizeObserver(() => setLong(element.scrollHeight > element.clientHeight + 1));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [asked, open]);
+
+  return (
+    <section className={styles.asked} aria-label="Votre demande" data-testid="design-asked">
+      <div className={styles.askedHead}>
+        <span className={styles.askedLabel}>Votre demande</span>
+        {(long || open) && (
+          <button
+            type="button"
+            className={styles.more}
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+          >
+            {open ? 'Voir moins' : 'Voir plus'}
+          </button>
+        )}
+      </div>
+      <p ref={text} className={styles.askedText} data-open={open || undefined}>
+        {asked.request}
+        {asked.notes.map((note, i) => (
+          <span key={i} className={styles.askedNote}>
+            {'\n'}
+            <b>Précision :</b> {note}
+          </span>
+        ))}
+      </p>
+    </section>
   );
 }
 

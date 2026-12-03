@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -71,7 +71,7 @@ test.describe('socle desktop', () => {
         'tickets',
         'usage',
       ],
-      schema: 8,
+      schema: 9,
     });
 
     // Une valeur invalide est refusée par le processus principal.
@@ -164,7 +164,7 @@ test.describe('espace Nucléus', () => {
 
     // Premier projet, depuis l'espace vide.
     await space.getByRole('button', { name: 'Nouveau projet' }).click();
-    await dialog.getByLabel('Nom').fill('Projet Orion');
+    await dialog.getByLabel('Nom', { exact: true }).fill('Projet Orion');
     await dialog.getByRole('button', { name: 'Couleur Cyan' }).click();
     await dialog.getByRole('button', { name: 'Icône Fusée' }).click();
     await dialog.getByRole('button', { name: 'Créer le projet' }).click();
@@ -288,6 +288,105 @@ test.describe('espace Nucléus', () => {
       expect(m.average).toBeLessThan(34);
       expect(m.worst).toBeLessThan(250);
     }
+    await app.close();
+  });
+});
+
+test.describe('dossiers des projets', () => {
+  test('emplacement choisi, dossier et dépôt Git créés avec le projet, section Dossier de la fiche', async () => {
+    const { app, page } = await launch(dir);
+    const settings = page.getByTestId('settings');
+    const inspector = page.getByTestId('inspector');
+    const dialog = page.getByRole('dialog');
+    const crumbs = page.getByRole('navigation', { name: 'Fil d’Ariane' });
+    // Le sélecteur de dossiers de Windows est remplacé par un chemin fixe.
+    const pick = (path: string) =>
+      app.evaluate(({ dialog }, chosen) => {
+        dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [chosen] })) as never;
+      }, path);
+    const git = await page.evaluate(async () => (await window.nucleus.projects.root()).gitAvailable);
+
+    // Réglages › Général : emplacement par défaut (à côté des données de test), puis un dossier choisi.
+    await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+    const rootPath = settings.getByTestId('projects-root');
+    await expect(rootPath).toHaveText(join(dir, 'Projets'));
+    await expect(settings).toContainText('(par défaut)');
+    const chosen = join(dir, 'Mes projets');
+    mkdirSync(chosen);
+    await pick(chosen);
+    await settings.getByRole('button', { name: 'Choisir…' }).click();
+    await expect(rootPath).toHaveText(chosen);
+    await expect(settings.getByRole('button', { name: 'Revenir à l’emplacement par défaut' })).toBeVisible();
+    await settings.getByRole('button', { name: 'Retour' }).click();
+
+    // Nouveau projet : dossier nommé d'après le projet, dépôt Git demandé.
+    await page.getByTestId('space').getByRole('button', { name: 'Nouveau projet' }).click();
+    await dialog.getByLabel('Nom', { exact: true }).fill('Projet Été');
+    await expect(dialog.getByLabel('Nom du dossier')).toHaveValue('projet-ete');
+    await expect(dialog.getByTestId('folder-preview')).toHaveText(join(chosen, 'projet-ete'));
+    const gitSwitch = dialog.getByRole('switch', { name: /Initialiser un dépôt Git/ });
+    if (git) await gitSwitch.check();
+    else await expect(gitSwitch).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click();
+    await expect(dialog).toBeHidden();
+    const first = join(chosen, 'projet-ete');
+    await expect(inspector.getByTestId('project-folder')).toHaveText(first);
+    expect(existsSync(first)).toBe(true);
+    if (git) {
+      await expect(inspector.getByText('Dépôt Git', { exact: true })).toBeVisible();
+      expect(existsSync(join(first, '.git'))).toBe(true);
+    }
+    await inspector.getByRole('button', { name: 'Copier le chemin' }).click();
+    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(first);
+
+    // Même nom : le dossier suivant est proposé ; un dossier existant ou un nom invalide est refusé.
+    await crumbs.getByRole('button', { name: 'Nucléus' }).click();
+    await inspector.getByRole('button', { name: 'Nouveau projet' }).click();
+    await dialog.getByLabel('Nom', { exact: true }).fill('Projet Été');
+    await expect(dialog.getByLabel('Nom du dossier')).toHaveValue('projet-ete-2');
+    await dialog.getByLabel('Nom du dossier').fill('projet-ete');
+    await expect(dialog.getByRole('alert')).toHaveText('Ce dossier existe déjà : choisissez un autre nom.');
+    await expect(dialog.getByRole('button', { name: 'Créer le projet' })).toBeDisabled();
+    await dialog.getByLabel('Nom du dossier').fill('a:b');
+    await expect(dialog.getByRole('alert')).toContainText('ne peut pas contenir');
+
+    // Sans dossier, puis « Créer le dossier » depuis la fiche.
+    await dialog.getByRole('switch', { name: /Créer un dossier pour ce projet/ }).uncheck();
+    await expect(dialog.getByLabel('Nom du dossier')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click();
+    await expect(inspector).toContainText('Ce projet n’a pas de dossier sur le disque.');
+    await inspector.getByRole('button', { name: 'Créer le dossier' }).click();
+    const second = join(chosen, 'projet-ete-2');
+    await expect(inspector.getByTestId('project-folder')).toHaveText(second);
+    expect(existsSync(second)).toBe(true);
+
+    // Dossier supprimé hors de Nucléus : signalé au retour dans la fenêtre, puis recréé.
+    rmSync(second, { recursive: true });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(inspector).toContainText('Dossier introuvable');
+    await inspector.getByRole('button', { name: 'Recréer' }).click();
+    await expect(inspector.getByRole('button', { name: 'Ouvrir dans l’Explorateur' })).toBeVisible();
+    expect(existsSync(second)).toBe(true);
+
+    // « Changer… » relie un dossier existant.
+    const other = join(dir, 'Ailleurs');
+    mkdirSync(other);
+    await pick(other);
+    await inspector.getByRole('button', { name: 'Changer…' }).click();
+    await expect(inspector.getByTestId('project-folder')).toHaveText(other);
+
+    // Supprimer le projet laisse son dossier sur le disque, et la confirmation le dit.
+    await inspector.getByRole('button', { name: 'Supprimer…' }).click();
+    await expect(dialog).toContainText(`Son dossier reste sur le disque, intact : ${other}`);
+    await dialog.getByRole('button', { name: 'Supprimer le projet' }).click();
+    await expect(dialog).toBeHidden();
+    expect(existsSync(other)).toBe(true);
+    expect(existsSync(second)).toBe(true);
+
+    // L'emplacement par défaut se rétablit.
+    await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+    await settings.getByRole('button', { name: 'Revenir à l’emplacement par défaut' }).click();
+    await expect(rootPath).toHaveText(join(dir, 'Projets'));
     await app.close();
   });
 });
@@ -523,7 +622,7 @@ test.describe('page Réglages', () => {
     await settings.getByRole('button', { name: 'Sauvegarder maintenant' }).click();
     await expect(settings.getByTestId('backups')).toContainText('manuelle');
     await tab('À propos').click();
-    await expect(settings.getByTestId('about-facts')).toContainText('schéma 8');
+    await expect(settings.getByTestId('about-facts')).toContainText('schéma 9');
     await settings.getByRole('button', { name: 'Retour' }).click();
     await expect(settings).toBeHidden();
 
@@ -1176,6 +1275,7 @@ test.describe('agents proposés par l’IA', () => {
     const box = (name: string) => design.getByRole('checkbox', { name: `Créer « ${name} »` });
     const button = (name: string) => design.getByRole('button', { name, exact: true });
     const request = design.getByLabel('Vos besoins');
+    const asked = design.getByTestId('design-asked');
 
     await page.getByRole('button', { name: 'Charger l’exemple' }).click();
     await particle(page, 'Projet Alpha').click();
@@ -1208,6 +1308,9 @@ test.describe('agents proposés par l’IA', () => {
     await button('Proposer des agents').click();
     await expect(items).toHaveCount(5);
     await expect(design).toContainText('Une équipe resserrée');
+    // La demande est rappelée en haut ; courte, elle n'a pas besoin de « Voir plus ».
+    await expect(asked).toContainText('Une API REST, sa revue et ses tests');
+    await expect(asked.getByRole('button', { name: 'Voir plus' })).toHaveCount(0);
     const names = [
       'Développement API',
       'Base de données',
@@ -1229,6 +1332,7 @@ test.describe('agents proposés par l’IA', () => {
     await button('Affiner').click();
     await expect(items).toHaveCount(6);
     await expect(items.nth(5).getByLabel('Nom', { exact: true })).toHaveValue('Documentation technique');
+    await expect(asked).toContainText('Précision : Ajoute la documentation');
 
     // Sélection : décocher un agent décoche ses sous-agents, cocher un sous-agent recoche son agent.
     await box('Revue de code').uncheck();
@@ -1268,9 +1372,20 @@ test.describe('agents proposés par l’IA', () => {
     await inspector.getByRole('button', { name: 'Créer des sous-agents avec l’IA' }).click();
     await expect(design.getByRole('heading', { name: 'Créer des sous-agents avec l’IA' })).toBeVisible();
     await expect(design).toContainText('Pour l’agent « Développement API »');
-    await request.fill('Des spécialistes du schéma et des requêtes');
+    await request.fill(
+      [
+        'Des spécialistes du schéma et des requêtes.',
+        'Le schéma évolue souvent : migrations versionnées et données de test.',
+        'Les requêtes doivent rester rapides sur de gros volumes.',
+        'Dernière ligne de la demande.',
+      ].join('\n'),
+    );
     await button('Proposer des sous-agents').click();
     await expect(items).toHaveCount(2);
+    // Demande longue : repliée sur deux lignes, « Voir plus » la montre en entier.
+    await asked.getByRole('button', { name: 'Voir plus' }).click();
+    await expect(asked.getByRole('button', { name: 'Voir moins' })).toHaveAttribute('aria-expanded', 'true');
+    await expect(asked).toContainText('Dernière ligne de la demande.');
     await expect(items.nth(0).getByLabel('Nom', { exact: true })).toHaveValue('Schéma de données');
     await expect(items.nth(0)).toContainText('modèle hérité');
     await expect(items.nth(1)).toContainText('claude-haiku-5-5');

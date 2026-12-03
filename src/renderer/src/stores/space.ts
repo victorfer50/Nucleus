@@ -44,8 +44,11 @@ interface SpaceState {
   foldAll: () => void;
 
   // Modifications (phase 4) : chaque action enregistre dans la base puis met l'espace à jour.
-  createProject: (input: NewProject) => Promise<Project | null>;
+  /** `git` : initialise un dépôt Git dans le dossier créé ; un échec est signalé sans annuler le projet. */
+  createProject: (input: NewProject, options?: { git?: boolean }) => Promise<Project | null>;
   updateProject: (id: string, patch: ProjectPatch) => Promise<void>;
+  /** Remplace un projet par sa version enregistrée (dossier créé ou relié…). */
+  replaceProject: (project: Project) => void;
   archiveProject: (id: string) => Promise<void>;
   restoreProject: (id: string) => Promise<void>;
   removeProject: (id: string) => Promise<void>;
@@ -160,12 +163,20 @@ export const useSpace = create<SpaceState>()((set, get) => {
 
     foldAll: () => set({ selectedId: CORE_ID, expanded: new Set() }),
 
-    createProject: (input) =>
+    createProject: (input, options) =>
       attempt(async () => {
         const project = await api().projects.create(input);
+        // Le dépôt est prêt avant l'ouverture de la fiche, qui montre alors « Dépôt Git ».
+        let gitError: unknown = null;
+        if (options?.git && project.folderPath) {
+          await api()
+            .projects.gitInit(project.id)
+            .catch((e: unknown) => (gitError = e));
+        }
         await refresh();
         get().select(project.id, { toggle: false });
-        toast().show(`« ${project.name} » créé`);
+        if (gitError) toast().error(`« ${project.name} » créé. ${errorMessage(gitError)}`);
+        else toast().show(`« ${project.name} » créé`);
         return project;
       }),
 
@@ -174,6 +185,9 @@ export const useSpace = create<SpaceState>()((set, get) => {
         patchData((d) => ({ ...d, projects: d.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
         await api().projects.update(id, patch);
       }),
+
+    replaceProject: (project) =>
+      patchData((d) => ({ ...d, projects: d.projects.map((p) => (p.id === project.id ? project : p)) })),
 
     archiveProject: (id) =>
       act(async () => {

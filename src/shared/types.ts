@@ -182,6 +182,8 @@ export interface Project {
   icon: ProjectIcon;
   status: 'active' | 'archived';
   position: number;
+  /** Dossier du projet sur le disque (chemin complet) ; null = aucun. */
+  folderPath: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -258,9 +260,39 @@ export interface NewProject {
   description?: string;
   color: ColorKey;
   icon: ProjectIcon;
+  /** Dossier à créer dans l'emplacement des projets ; absent ou null = aucun dossier. */
+  folder?: { name: string } | null;
 }
 
 export type ProjectPatch = Partial<Pick<Project, 'name' | 'description' | 'color' | 'icon'>>;
+
+/** Emplacement où se créent les dossiers des projets (Réglages › Général). */
+export interface ProjectsRootInfo {
+  path: string;
+  /** Emplacement par défaut (Documents\Nucléus), pas encore choisi. */
+  isDefault: boolean;
+  exists: boolean;
+  gitAvailable: boolean;
+}
+
+/** Dossier prévu pour un nouveau projet, montré avant sa création. */
+export interface ProjectFolderPlan {
+  root: string;
+  name: string;
+  path: string;
+  exists: boolean;
+  /** Ce qui empêche de créer ce dossier (nom invalide, dossier existant) ; null s'il est prêt. */
+  problem: string | null;
+}
+
+/** Dossier d'un projet : aucun, présent ou introuvable (déplacé, supprimé, autre poste). */
+export interface ProjectFolderInfo {
+  path: string | null;
+  status: 'none' | 'ok' | 'missing';
+  /** Le dossier contient un dépôt Git. */
+  repository: boolean;
+  gitAvailable: boolean;
+}
 
 export interface NewAgent {
   projectId: string;

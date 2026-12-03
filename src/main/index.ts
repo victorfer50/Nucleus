@@ -200,6 +200,13 @@ async function start(): Promise<void> {
     database: { path: dbPath, schemaVersion: schemaVersion(database), tables: countTables(database) },
   });
 
+  // Dossiers des projets : Documents\Nucléus. En développement avec un dossier de données à part (tests,
+  // captures), ils se créent à côté de ces données, jamais dans les Documents de l'utilisateur.
+  const defaultProjectsRoot =
+    !app.isPackaged && process.env.NUCLEUS_USER_DATA
+      ? join(dataDir, 'Projets')
+      : join(app.getPath('documents'), 'Nucléus');
+
   registerIpcHandlers({
     allowedOrigin,
     db: database,
@@ -223,6 +230,7 @@ async function start(): Promise<void> {
     dataDir,
     backupDir,
     logFile,
+    defaultProjectsRoot,
     getWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
     relaunch: () => {
       app.relaunch();

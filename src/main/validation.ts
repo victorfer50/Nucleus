@@ -41,11 +41,15 @@ const modelSchema = z
   .regex(/^[a-z0-9][a-z0-9._:-]{0,99}$/)
   .nullable();
 
+/** Nom du dossier d'un projet : vérifié en détail à la création (caractères et noms interdits par Windows). */
+export const projectFolderNameSchema = z.string().max(200);
+
 export const newProjectSchema: z.ZodType<NewProject> = z.strictObject({
   name: nameSchema,
   description: descriptionSchema.optional(),
   color: z.enum(COLOR_KEYS),
   icon: z.enum(PROJECT_ICONS),
+  folder: z.strictObject({ name: projectFolderNameSchema }).nullable().optional(),
 });
 
 export const projectPatchSchema: z.ZodType<ProjectPatch> = z.strictObject({

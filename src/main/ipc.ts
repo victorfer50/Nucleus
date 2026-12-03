@@ -17,6 +17,7 @@ import {
   AI_ENGINES,
   type AppEvent,
   type AppInfo,
+  type ProjectsRootInfo,
   type SettingKey,
   type Settings,
   type SpaceData,
@@ -84,8 +85,19 @@ import {
   projectRemovalImpact,
   removeProject,
   restoreProject,
+  setProjectFolder,
   updateProject,
 } from './domain/projects';
+import {
+  checkDirectory,
+  createProjectFolder,
+  ensureDirectory,
+  gitAvailable,
+  gitInit,
+  isDirectory,
+  planProjectFolder,
+  projectFolderInfo,
+} from './projectFolders';
 import { isTrustedSenderUrl } from './policy';
 import { settingKeySchema, type SettingsStore } from './settings';
 import {
@@ -105,6 +117,7 @@ import {
   newAgentTypeSchema,
   newConversationSchema,
   newProjectSchema,
+  projectFolderNameSchema,
   projectPatchSchema,
   folderNameSchema,
   searchTextSchema,
@@ -135,6 +148,8 @@ export interface IpcDependencies {
   dataDir: string;
   backupDir: string;
   logFile: string;
+  /** Emplacement des dossiers des projets tant que l'utilisateur n'en a pas choisi (Documents\Nucléus). */
+  defaultProjectsRoot: string;
   /** Fenêtre parente des boîtes de dialogue (choix de fichiers). */
   getWindow: () => BrowserWindow | null;
   /** Redémarre Nucléus (restauration, import, effacement). */
@@ -278,7 +293,80 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   handle('space:load-example', z.tuple([]), () => deps.loadExample());
 
   // Projets
-  handle('projects:create', z.tuple([newProjectSchema]), (input) => createProject(db, input));
+  // Dossiers des projets : l'emplacement et les dossiers reliés ne se choisissent que dans le sélecteur de
+  // Windows ; seul un nom de dossier (vérifié) vient de l'interface. Rien n'est jamais supprimé ni déplacé.
+  const projectsRoot = () => deps.settings.getProjectsRoot() ?? deps.defaultProjectsRoot;
+  const rootInfo = async (): Promise<ProjectsRootInfo> => {
+    const path = projectsRoot();
+    return {
+      path,
+      isDefault: deps.settings.getProjectsRoot() === null,
+      exists: isDirectory(path),
+      gitAvailable: await gitAvailable(),
+    };
+  };
+  const chooseDirectory = (title: string, defaultPath: string) =>
+    openFile({ title, defaultPath, properties: ['openDirectory', 'createDirectory'] });
+  const folderOf = (id: string) => {
+    const path = getProject(db, id).folderPath;
+    if (!path) throw new UserError('Ce projet n’a pas de dossier.');
+    return path;
+  };
+
+  handle('projects:root', z.tuple([]), rootInfo);
+  handle('projects:choose-root', z.tuple([]), async () => {
+    const chosen = await chooseDirectory('Emplacement des dossiers des projets', projectsRoot());
+    if (!chosen) return null;
+    deps.settings.setProjectsRoot(checkDirectory(chosen));
+    return rootInfo();
+  });
+  handle('projects:reset-root', z.tuple([]), () => {
+    deps.settings.setProjectsRoot(null);
+    return rootInfo();
+  });
+  handle('projects:open-root', z.tuple([]), () => {
+    const path = projectsRoot();
+    ensureDirectory(path);
+    return openPath(path);
+  });
+  handle(
+    'projects:plan-folder',
+    z.tuple([z.string().max(200), projectFolderNameSchema.nullable()]),
+    (projectName, folderName) => planProjectFolder(projectsRoot(), projectName, folderName),
+  );
+  handle('projects:create', z.tuple([newProjectSchema]), (input) => {
+    // Le dossier d'abord : s'il ne peut pas être créé, le projet ne l'est pas non plus.
+    const folderPath = input.folder ? createProjectFolder(projectsRoot(), input.folder.name) : null;
+    return createProject(db, input, folderPath);
+  });
+  handle('projects:folder-info', z.tuple([idSchema]), (id) =>
+    projectFolderInfo(getProject(db, id).folderPath),
+  );
+  handle('projects:create-folder', z.tuple([idSchema, projectFolderNameSchema.nullable()]), (id, name) => {
+    if (name === null) {
+      ensureDirectory(folderOf(id));
+      return getProject(db, id);
+    }
+    if (getProject(db, id).folderPath) throw new UserError('Ce projet a déjà un dossier.');
+    return setProjectFolder(db, id, createProjectFolder(projectsRoot(), name));
+  });
+  handle('projects:choose-folder', z.tuple([idSchema]), async (id) => {
+    const project = getProject(db, id);
+    const start = project.folderPath && isDirectory(project.folderPath) ? project.folderPath : projectsRoot();
+    const chosen = await chooseDirectory(`Dossier du projet « ${project.name} »`, start);
+    if (!chosen) return null;
+    return setProjectFolder(db, id, checkDirectory(chosen));
+  });
+  handle('projects:open-folder', z.tuple([idSchema]), (id) => {
+    const path = folderOf(id);
+    if (!isDirectory(path)) throw new UserError(`Le dossier « ${path} » est introuvable.`);
+    return openPath(path);
+  });
+  handle('projects:git-init', z.tuple([idSchema]), async (id) => {
+    const path = folderOf(id);
+    await gitInit(path);
+    return projectFolderInfo(path);
+  });
   handle('projects:update', z.tuple([idSchema, projectPatchSchema]), (id, patch) =>
     updateProject(db, id, patch),
   );

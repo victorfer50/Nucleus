@@ -79,6 +79,9 @@ const windowStateSchema = z.object({
 export type WindowState = z.infer<typeof windowStateSchema>;
 
 const WINDOW_STATE_KEY = 'internal.window';
+/** Choisi par le sélecteur de dossiers de Windows, jamais saisi par l'interface. */
+const PROJECTS_ROOT_KEY = 'internal.projects-root';
+const projectsRootSchema = z.string().min(3).max(1000);
 
 export interface SettingsStore {
   get<K extends SettingKey>(key: K): Settings[K];
@@ -88,6 +91,9 @@ export interface SettingsStore {
   set<K extends SettingKey>(key: K, value: unknown): Settings[K];
   getWindowState(): WindowState | undefined;
   setWindowState(state: WindowState): void;
+  /** Emplacement des dossiers des projets choisi par l'utilisateur ; null = emplacement par défaut. */
+  getProjectsRoot(): string | null;
+  setProjectsRoot(path: string | null): void;
 }
 
 export function createSettingsStore(db: Db): SettingsStore {
@@ -131,6 +137,14 @@ export function createSettingsStore(db: Db): SettingsStore {
     },
     setWindowState(state) {
       upsert.run(WINDOW_STATE_KEY, JSON.stringify(windowStateSchema.parse(state)));
+    },
+    getProjectsRoot() {
+      const parsed = projectsRootSchema.safeParse(read(PROJECTS_ROOT_KEY));
+      return parsed.success ? parsed.data : null;
+    },
+    setProjectsRoot(path) {
+      if (path === null) db.prepare('DELETE FROM settings WHERE key = ?').run(PROJECTS_ROOT_KEY);
+      else upsert.run(PROJECTS_ROOT_KEY, JSON.stringify(projectsRootSchema.parse(path)));
     },
   };
 }

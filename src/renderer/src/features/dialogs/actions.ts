@@ -1,4 +1,5 @@
 // Demandes de confirmation avant les suppressions (décision D5).
+import type { Project } from '../../../../shared/types';
 import { errorMessage } from '../../lib/errors';
 import { useDialogs } from '../../stores/dialogs';
 import { useSpace } from '../../stores/space';
@@ -6,7 +7,11 @@ import { useToast } from '../../stores/toast';
 
 const count = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
-export async function askRemoveProject(id: string, name: string): Promise<void> {
+export async function askRemoveProject({
+  id,
+  name,
+  folderPath,
+}: Pick<Project, 'id' | 'name' | 'folderPath'>): Promise<void> {
   try {
     const impact = await window.nucleus.projects.removalImpact(id);
     const parts = [
@@ -22,7 +27,8 @@ export async function askRemoveProject(id: string, name: string): Promise<void> 
       title: 'Supprimer le projet ?',
       body:
         `${subject} ${parts.length > 1 ? 'seront supprimés' : 'sera supprimé'} définitivement. ` +
-        'Une copie de la base est enregistrée juste avant. Pour tout conserver, préférez l’archivage.',
+        'Une copie de la base est enregistrée juste avant. Pour tout conserver, préférez l’archivage.' +
+        (folderPath ? ` Son dossier reste sur le disque, intact : ${folderPath}` : ''),
       confirmLabel: 'Supprimer le projet',
       onConfirm: () => useSpace.getState().removeProject(id),
     });

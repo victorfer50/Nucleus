@@ -267,6 +267,11 @@
   cursor: pointer;
 }
 
+.switchRow[data-disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .switchText {
   flex: 1;
   min-width: 0;

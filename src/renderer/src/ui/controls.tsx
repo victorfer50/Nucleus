@@ -266,14 +266,16 @@ export function Switch({
   description,
   checked,
   onChange,
+  disabled,
 }: {
   label: string;
   description: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
-    <label className={styles.switchRow}>
+    <label className={styles.switchRow} data-disabled={disabled || undefined}>
       <span className={styles.switchText}>
         <b>{label}</b>
         <span>{description}</span>
@@ -283,6 +285,7 @@ export function Switch({
         role="switch"
         className={styles.switch}
         checked={checked}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
       />
     </label>

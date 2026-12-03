@@ -379,3 +379,51 @@
   text-underline-offset: 2px;
   cursor: pointer;
 }
+
+/* Dossier du projet sur le disque */
+.folderPath {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.folderPath svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--text-3);
+}
+
+.folderPath[data-missing] {
+  border-color: color-mix(in srgb, var(--danger-text) 45%, transparent);
+}
+
+.folderPath[data-missing] svg {
+  color: var(--danger-text);
+}
+
+.folderNote {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.folderNote[data-warning] {
+  color: var(--danger-text);
+}
+
+.folderActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}

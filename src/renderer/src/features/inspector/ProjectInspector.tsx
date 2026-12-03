@@ -12,6 +12,7 @@ import { askRemoveProject } from '../dialogs/actions';
 import { childrenOf, descendantsOf, type TreeIndex } from '../space/tree';
 import { TicketsTab } from '../tickets/TicketsTab';
 import styles from './Inspector.module.css';
+import { ProjectFolder } from './ProjectFolder';
 import { Actions, AgentAdds, AgentRow, Section, dateFormat, plural, requiredName } from './parts';
 
 type Tab = 'project' | 'tickets';
@@ -117,6 +118,8 @@ function ProjectTab({ tree, project }: { tree: TreeIndex; project: Project }) {
         ))}
       </Section>
 
+      <ProjectFolder project={project} />
+
       <Section>
         <dl className={styles.facts}>
           <dt>Créé le</dt>
@@ -133,7 +136,7 @@ function ProjectTab({ tree, project }: { tree: TreeIndex; project: Project }) {
           Conversation
         </Button>
         <Button onClick={() => void archiveProject(project.id)}>Archiver</Button>
-        <Button variant="quietDanger" onClick={() => void askRemoveProject(project.id, project.name)}>
+        <Button variant="quietDanger" onClick={() => void askRemoveProject(project)}>
           Supprimer…
         </Button>
       </Actions>
