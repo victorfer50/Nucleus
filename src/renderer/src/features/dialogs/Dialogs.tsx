@@ -14,6 +14,7 @@ import { useSpace } from '../../stores/space';
 import { useTheme } from '../../stores/theme';
 import { Button, Field, IconPicker, Swatches, controlStyles } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
+import { AgentDesignDialog } from '../agents/AgentDesignDialog';
 import styles from './Dialogs.module.css';
 
 /** Affiche la fenêtre de dialogue demandée (une seule à la fois). */
@@ -21,8 +22,10 @@ export function Dialogs() {
   const dialog = useDialogs((s) => s.dialog);
   const close = useDialogs((s) => s.close);
   if (!dialog) return null;
+  // Une proposition de l'IA demande du temps et consomme : seuls ses boutons ferment la fenêtre.
+  const design = dialog.kind === 'agent-design';
   return (
-    <Modal onClose={close}>
+    <Modal onClose={close} wide={design} dismissible={!design}>
       <DialogBody dialog={dialog} close={close} />
     </Modal>
   );
@@ -34,13 +37,25 @@ function DialogBody({ dialog, close }: { dialog: DialogRequest; close: () => voi
       return <ProjectDialog close={close} />;
     case 'agent':
       return <AgentDialog projectId={dialog.projectId} parentId={dialog.parentId} close={close} />;
+    case 'agent-design':
+      return <AgentDesignDialog projectId={dialog.projectId} parentId={dialog.parentId} close={close} />;
     case 'confirm':
       return <ConfirmDialog {...dialog} close={close} />;
   }
 }
 
-/** Fenêtre modale native : focus piégé, Échap pour fermer, fond cliquable. */
-function Modal({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+/** Fenêtre modale native : focus piégé, Échap pour fermer, fond cliquable (sauf `dismissible: false`). */
+function Modal({
+  onClose,
+  children,
+  wide = false,
+  dismissible = true,
+}: {
+  onClose: () => void;
+  children: ReactNode;
+  wide?: boolean;
+  dismissible?: boolean;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   // Pas de close() au nettoyage : en développement, React monte chaque composant deux fois (StrictMode),
   // et fermer ici déclencherait onClose, donc la disparition immédiate de la fenêtre. Quand la fenêtre
@@ -52,12 +67,15 @@ function Modal({ onClose, children }: { onClose: () => void; children: ReactNode
   return (
     <dialog
       ref={ref}
-      className={styles.modal}
+      className={`${styles.modal} ${wide ? styles.wide : ''}`}
       aria-labelledby="dialog-title"
       onClose={onClose}
+      onCancel={(e) => {
+        if (!dismissible) e.preventDefault();
+      }}
       onClick={(e) => {
         // Un clic sur le fond (hors du contenu) ferme la fenêtre.
-        if (e.target === ref.current) ref.current.close();
+        if (dismissible && e.target === ref.current) ref.current.close();
       }}
     >
       <div className={styles.content}>{children}</div>

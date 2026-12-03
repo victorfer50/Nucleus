@@ -13,7 +13,14 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { IpcChannel, IpcContract, IpcResult } from '../shared/api';
-import { AI_ENGINES, type AppInfo, type SettingKey, type Settings, type SpaceData } from '../shared/types';
+import {
+  AI_ENGINES,
+  type AppEvent,
+  type AppInfo,
+  type SettingKey,
+  type Settings,
+  type SpaceData,
+} from '../shared/types';
 import type { AiService } from './ai/service';
 import type { IntegrationService } from './integrations/service';
 import type { Db } from './db/connection';
@@ -22,10 +29,15 @@ import {
   agentRemovalImpact,
   configureAgent,
   createAgent,
+  createAgentTeam,
+  getAgent,
   moveAgent,
   removeAgent,
   updateAgent,
 } from './domain/agents';
+import { designAgents } from './ai/agentDesigner';
+import { metered } from './ai/metered';
+import { listAgents } from './db/repositories/agents';
 import {
   conversationStats,
   createConversation,
@@ -68,6 +80,7 @@ import {
 import {
   archiveProject,
   createProject,
+  getProject,
   projectRemovalImpact,
   removeProject,
   restoreProject,
@@ -77,7 +90,9 @@ import { isTrustedSenderUrl } from './policy';
 import { settingKeySchema, type SettingsStore } from './settings';
 import {
   agentConfigPatchSchema,
+  agentDesignRequestSchema,
   agentPatchSchema,
+  agentTeamSchema,
   agentTypeOrderSchema,
   agentTypePatchSchema,
   conversationQuerySchema,
@@ -114,6 +129,8 @@ export interface IpcDependencies {
   applySetting: (key: SettingKey, value: Settings[SettingKey]) => void;
   ai: AiService;
   integrations: IntegrationService;
+  /** Événement envoyé à l'interface (progression d'une proposition d'agents…). */
+  sendApp: (event: AppEvent) => void;
   shell: Shell;
   dataDir: string;
   backupDir: string;
@@ -292,6 +309,68 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   );
   handle('agents:removal-impact', z.tuple([idSchema]), (id) => agentRemovalImpact(db, id));
   handle('agents:remove', z.tuple([idSchema]), (id) => removeAgent(db, id));
+
+  // Agents proposés par l'IA : la proposition ne crée rien ; l'utilisateur la relit puis la crée.
+  const designs = new Map<string, AbortController>();
+  handle('agents:design', z.tuple([agentDesignRequestSchema]), async (input) => {
+    const project = getProject(db, input.projectId);
+    if (project.status === 'archived') {
+      throw new UserError('Ce projet est archivé : restaurez-le pour y ajouter des agents.');
+    }
+    const parent = input.parentId ? getAgent(db, input.parentId) : null;
+    if (parent && parent.projectId !== project.id)
+      throw new UserError('Cet agent n’appartient pas au projet.');
+    designs.get(input.requestId)?.abort();
+    const controller = new AbortController();
+    designs.set(input.requestId, controller);
+    let sentAt = 0;
+    try {
+      const provider = metered(db, await deps.ai.provider(), {
+        kind: 'agents',
+        conversationId: null,
+        messageId: null,
+        projectId: project.id,
+        agentId: parent?.id ?? null,
+      });
+      return await designAgents(
+        provider,
+        {
+          project,
+          parent,
+          agents: listAgents(db).filter((a) => a.projectId === project.id),
+          types: listAgentTypes(db),
+        },
+        {
+          model: deps.settings.get('ai').defaultModel,
+          request: input.request,
+          refine: input.refine,
+          signal: controller.signal,
+          onProgress: (chars) => {
+            // Au plus quelques messages par seconde : l'interface n'affiche qu'un compteur.
+            if (Date.now() - sentAt < 200) return;
+            sentAt = Date.now();
+            deps.sendApp({ type: 'agent-design-progress', requestId: input.requestId, chars });
+          },
+        },
+      );
+    } catch (error) {
+      if (controller.signal.aborted) throw new UserError('Proposition annulée.');
+      throw error;
+    } finally {
+      if (designs.get(input.requestId) === controller) designs.delete(input.requestId);
+    }
+  });
+  handle('agents:design-cancel', z.tuple([idSchema]), (requestId) => {
+    designs.get(requestId)?.abort();
+  });
+  handle('agents:create-team', z.tuple([agentTeamSchema]), (input) => {
+    const ai = deps.settings.get('ai');
+    return createAgentTeam(db, input, {
+      model: ai.defaultModel,
+      effort: ai.defaultEffort,
+      maxTokens: ai.defaultMaxTokens,
+    });
+  });
 
   // Types d'agent
   handle('agentTypes:list', z.tuple([]), () => listAgentTypes(db));

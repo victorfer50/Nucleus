@@ -158,6 +158,22 @@
   color: var(--text);
 }
 
+.sectionActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Création avec l'IA : l'accent de la marque la distingue de l'ajout à la main. */
+.miniAi {
+  color: color-mix(in srgb, var(--brand) 72%, var(--text));
+}
+
+.miniAi:hover {
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+  color: color-mix(in srgb, var(--brand) 72%, var(--text));
+}
+
 .actions {
   margin-top: auto;
   padding: 14px 20px 18px;

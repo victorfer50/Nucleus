@@ -1,6 +1,11 @@
 import { useEffect } from 'react';
 import { ENGINE_LABELS, MODEL_PRICES, PALETTE, type ColorKey } from '../../../../shared/catalog';
-import type { UsageReport, UsageSlice, UsageTotals } from '../../../../shared/types';
+import {
+  USAGE_KIND_LABELS,
+  type UsageReport,
+  type UsageSlice,
+  type UsageTotals,
+} from '../../../../shared/types';
 import { useAgentTypes } from '../../lib/agentTypes';
 import { swatch, typeSwatch } from '../../lib/colors';
 import { relativeTime } from '../../lib/format';
@@ -133,7 +138,12 @@ function Stats({ report }: { report: UsageReport }) {
         current={t.requests}
         previous={p?.requests ?? null}
         period={period}
-        sub={`${plural(t.replies, 'réponse', 'réponses')} · ${plural(t.titles, 'titre', 'titres')} · ${plural(t.conversations, 'conversation', 'conversations')}`}
+        sub={[
+          plural(t.replies, 'réponse', 'réponses'),
+          plural(t.titles, 'titre', 'titres'),
+          ...(t.designs ? [plural(t.designs, 'création d’agents', 'créations d’agents')] : []),
+          plural(t.conversations, 'conversation', 'conversations'),
+        ].join(' · ')}
       />
       <Stat
         label="Échecs et arrêts"
@@ -529,11 +539,13 @@ function Requests({ report }: { report: UsageReport }) {
                   <td className={styles.nowrap}>{formatDateTime(e.at)}</td>
                   <td>
                     <span className={styles.cellMain}>{e.projectName || '—'}</span>
-                    <small>{e.agentName ?? 'Conversation de projet'}</small>
+                    <small>
+                      {e.agentName ?? (e.kind === 'agents' ? 'Agents du projet' : 'Conversation de projet')}
+                    </small>
                   </td>
                   <td className={styles.titleCell}>
-                    {e.kind === 'title' && <em className={styles.kind}>Titre</em>}
-                    {e.conversationTitle ?? '—'}
+                    {e.kind !== 'reply' && <em className={styles.kind}>{USAGE_KIND_LABELS[e.kind]}</em>}
+                    {e.conversationTitle ?? (e.kind === 'agents' ? '' : '—')}
                   </td>
                   <td className={styles.mono}>
                     {e.model}

@@ -42,7 +42,7 @@ describe('migration des types d’agent (schéma 5)', () => {
     // Type écrit à la main dans la base : il devient un type à part entière.
     old.prepare(`UPDATE agents SET kind = 'maison' WHERE id = 'a2'`).run();
 
-    expect(await migrate(old)).toEqual([5, 6, 7]);
+    expect(await migrate(old)).toEqual([5, 6, 7, 8]);
     const types = listAgentTypes(old);
     expect(
       types.slice(0, 6).map(({ id, name, color, icon, tools }) => ({ id, name, color, icon, tools })),

@@ -54,6 +54,35 @@ export function MiniAdd({ label, onClick }: { label: string; onClick: () => void
   );
 }
 
+/** Ajouts d'une rubrique d'agents : avec l'IA (proposition à relire) ou à la main. */
+export function AgentAdds({
+  aiLabel,
+  addLabel,
+  onAi,
+  onAdd,
+}: {
+  aiLabel: string;
+  addLabel: string;
+  onAi: () => void;
+  onAdd: () => void;
+}) {
+  return (
+    <span className={styles.sectionActions}>
+      <button
+        type="button"
+        className={`${styles.miniAdd} ${styles.miniAi}`}
+        onClick={onAi}
+        aria-label={aiLabel}
+        title={aiLabel}
+      >
+        <Icon name="spark" size={14} />
+        IA
+      </button>
+      <MiniAdd label={addLabel} onClick={onAdd} />
+    </span>
+  );
+}
+
 export function AgentRow({ tree, id, onClick }: { tree: TreeIndex; id: string; onClick: () => void }) {
   const theme = useTheme((s) => s.theme);
   const typeOf = useTypeOf();

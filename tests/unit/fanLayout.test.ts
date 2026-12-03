@@ -3,8 +3,10 @@ import type { Agent, Project, SpaceData } from '../../src/shared/types';
 import {
   computeFanLayout,
   fanSlots,
+  footprint,
   rotatePoint,
   rotationToFocus,
+  type FanLayout,
 } from '../../src/renderer/src/features/space/fanLayout';
 import {
   CORE_ID,
@@ -73,12 +75,58 @@ function sample(): SpaceData {
   };
 }
 
-function bigProject(children: number): SpaceData {
+function bigProject(children: number, names: (i: number) => string = (i) => `a${i}`): SpaceData {
   return {
     projects: [project('p1', 0), project('p2', 1), project('p3', 2), project('p4', 3)],
-    agents: Array.from({ length: children }, (_, i) => agent(`a${i}`, 'p1', null, i)),
+    agents: Array.from({ length: children }, (_, i) => ({
+      ...agent(`a${i}`, 'p1', null, i),
+      name: names(i),
+    })),
     agentTypes: [],
   };
+}
+
+/** Noms d'agents réalistes, longs et courts mêlés. */
+const NAMES = [
+  'Agent Développement',
+  'Agent Code Review',
+  'Agent Architecture',
+  'Agent Documentation',
+  'Agent Évolutions',
+  'Développement API',
+  'Tests automatisés',
+  'Documentation technique',
+  'Revue de code',
+  'Sécurité de l’API',
+  'Base de données',
+  'Interface utilisateur et accessibilité',
+  'QA',
+  'Déploiement',
+];
+
+/**
+ * Paires d'enfants de `parentId` dont les étiquettes se chevauchent à l'écran, une fois l'orbite tournée comme
+ * à la sélection (la branche regardée s'ouvre vers la droite).
+ */
+function overlaps(tree: ReturnType<typeof buildTree>, layout: FanLayout, parentId: string): string[] {
+  const parent = layout.placements.get(parentId)!;
+  const rotation = rotationToFocus(0, (parent.out * 180) / Math.PI);
+  const kids = childrenOf(tree, parentId).map((id) => {
+    const p = layout.placements.get(id)!;
+    const node = tree.nodes.get(id)!;
+    const name = node.kind === 'agent' ? node.agent.name : '';
+    return { id, ...rotatePoint(p.x, p.y, rotation), box: footprint(name, p.depth) };
+  });
+  const found: string[] = [];
+  for (let i = 0; i < kids.length; i++)
+    for (let j = i + 1; j < kids.length; j++) {
+      const a = kids[i]!;
+      const b = kids[j]!;
+      const apartX = Math.abs(a.x - b.x) >= (a.box.width + b.box.width) / 2 - 0.5;
+      const apartY = Math.abs(a.y - b.y) >= Math.max(a.box.height, b.box.height) - 0.5;
+      if (!apartX && !apartY) found.push(`${a.id}/${b.id}`);
+    }
+  return found;
 }
 
 function minDistance(points: { x: number; y: number }[]): number {
@@ -152,12 +200,52 @@ describe('disposition en éventail', () => {
     expect(minDistance(visible)).toBeGreaterThan(56);
   });
 
-  it('répartit un grand nombre de frères sur plusieurs anneaux', () => {
+  it('répartit un grand nombre de frères sur plusieurs anneaux, écartés d’une largeur d’étiquette', () => {
     const level = { distance: 172, step: 36, maxSpan: 196, gap: 88, ringGap: 96 };
-    const slots = fanSlots(60, level);
-    const rings = new Set(slots.map((s) => Math.round(s.distance)));
+    const items = Array.from({ length: 60 }, (_, i) => footprint(NAMES[i % NAMES.length]!, 2));
+    const slots = fanSlots(items, level);
+    const rings = [...new Set(slots.map((s) => Math.round(s.distance)))].sort((a, b) => a - b);
     expect(slots).toHaveLength(60);
-    expect(rings.size).toBeGreaterThan(1);
+    expect(rings.length).toBeGreaterThan(1);
+    const widest = Math.max(...items.map((item) => item.width));
+    for (let i = 1; i < rings.length; i++)
+      expect(rings[i]! - rings[i - 1]!).toBeGreaterThanOrEqual(widest - 1);
+  });
+
+  it('estime l’encombrement d’une particule et de son étiquette, bornée à 170 px', () => {
+    const short = footprint('QA', 2);
+    const long = footprint('Interface utilisateur et accessibilité', 2);
+    expect(short.width).toBeLessThan(long.width);
+    expect(long.width).toBe(170 + 12);
+    expect(footprint('QA', 3).height).toBeLessThan(short.height);
+  });
+
+  it('garde l’écart habituel quand les frères sont peu nombreux', () => {
+    const level = { distance: 190, step: 36, maxSpan: 196, gap: 88, ringGap: 100 };
+    const slots = fanSlots(
+      ['Front', 'Back', 'Tests'].map((n) => footprint(n, 2)),
+      level,
+    );
+    expect(slots.map((s) => Math.round((s.angle * 180) / Math.PI))).toEqual([-36, 0, 36]);
+    expect(slots.every((s) => s.distance === 190)).toBe(true);
+  });
+
+  it.each([2, 5, 8, 10, 12, 14])(
+    'n’empile pas les étiquettes de %i agents d’un projet sélectionné',
+    (count) => {
+      const tree = buildTree(bigProject(count, (i) => NAMES[i % NAMES.length]!));
+      const layout = computeFanLayout(tree, new Set(['p1']));
+      expect(overlaps(tree, layout, 'p1')).toEqual([]);
+    },
+  );
+
+  it('n’empile pas non plus les étiquettes des sous-agents d’un agent sélectionné', () => {
+    const data = bigProject(3, (i) => NAMES[i]!);
+    data.agents.push(...NAMES.slice(0, 9).map((name, i) => ({ ...agent(`s${i}`, 'p1', 'a1', i), name })));
+    const tree = buildTree(data);
+    const layout = computeFanLayout(tree, expandedAfterSelect(tree, new Set(), 'a1', false));
+    expect(childrenOf(tree, 'a1')).toHaveLength(9);
+    expect(overlaps(tree, layout, 'a1')).toEqual([]);
   });
 });
 

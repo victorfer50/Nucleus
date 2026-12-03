@@ -1,7 +1,10 @@
 import type {
   Agent,
   AgentConfigPatch,
+  AgentDesignRequest,
   AgentPatch,
+  AgentPlan,
+  AgentTeamInput,
   AgentType,
   AgentTypePatch,
   AiEngine,
@@ -80,6 +83,9 @@ export interface IpcContract {
   'agents:move': { args: [id: string, parentId: string | null]; result: Agent };
   'agents:removal-impact': { args: [id: string]; result: RemovalImpact };
   'agents:remove': { args: [id: string]; result: RemovalImpact };
+  'agents:design': { args: [input: AgentDesignRequest]; result: AgentPlan };
+  'agents:design-cancel': { args: [requestId: string]; result: void };
+  'agents:create-team': { args: [input: AgentTeamInput]; result: Agent[] };
   'agentTypes:list': { args: []; result: AgentType[] };
   'agentTypes:create': { args: [input: NewAgentType]; result: AgentType };
   'agentTypes:update': { args: [id: string, patch: AgentTypePatch]; result: AgentType };
@@ -212,6 +218,12 @@ export interface NucleusApi {
     removalImpact(id: string): Promise<RemovalImpact>;
     /** Supprime l'agent et ses sous-agents ; leurs conversations sont conservées (décision D5). */
     remove(id: string): Promise<RemovalImpact>;
+    /** Demande au moteur choisi une proposition d'agents (rien n'est créé) ; progression par app.onEvent. */
+    design(input: AgentDesignRequest): Promise<AgentPlan>;
+    /** Abandonne une proposition en cours. */
+    cancelDesign(requestId: string): Promise<void>;
+    /** Crée d'un coup les agents retenus d'une proposition (tout ou rien). */
+    createTeam(input: AgentTeamInput): Promise<Agent[]>;
   };
   agentTypes: {
     /** Types d'agent dans l'ordre de la liste, avec le nombre d'agents de chacun. */

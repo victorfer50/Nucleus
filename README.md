@@ -70,6 +70,17 @@ la barre de titre) :
   Claude Code est lancé sans outils ni personnalisations et n’enregistre aucune session. Anthropic réserve la
   connexion par forfait à ses propres applications : usage personnel uniquement.
 
+### Créer des agents avec l’IA
+
+Dans le panneau d’informations d’un projet, le bouton **IA** de la rubrique Agents (à côté de « Ajouter »)
+propose une équipe d’agents à partir de vos besoins, décrits librement : types, rôles, instructions propres au
+projet, outils, permissions, modèle et effort, sous-agents compris (12 agents au plus). La proposition
+s’affiche en arbre : décochez, renommez, changez un type ou demandez un ajustement à l’IA ; rien n’est créé
+avant **Créer les N agents**, et les agents existants ne sont pas modifiés. Le même bouton, dans la rubrique
+Sous-agents d’un agent, propose ses sous-agents. Les agents proposés sont en lecture seule ou demandent
+confirmation avant d’agir, jamais autonomes. La demande passe par le moteur choisi dans les réglages et compte
+dans la consommation.
+
 ### Consommation
 
 L’icône graphique de la barre de titre ouvre la page **Consommation** : tokens traités (entrée, cache, sortie),

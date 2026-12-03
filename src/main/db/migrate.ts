@@ -6,6 +6,7 @@ import folders004 from './migrations/004_folders.sql?raw';
 import agentTypes005 from './migrations/005_agent_types.sql?raw';
 import usage006 from './migrations/006_usage.sql?raw';
 import integrations007 from './migrations/007_integrations.sql?raw';
+import agentDesign008 from './migrations/008_agent_design.sql?raw';
 
 export interface Migration {
   version: number;
@@ -22,6 +23,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 5, name: 'agent-types', sql: agentTypes005 },
   { version: 6, name: 'usage', sql: usage006 },
   { version: 7, name: 'integrations', sql: integrations007 },
+  { version: 8, name: 'agent-design', sql: agentDesign008 },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

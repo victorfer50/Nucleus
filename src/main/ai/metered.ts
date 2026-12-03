@@ -1,15 +1,19 @@
 // Journal de consommation : chaque appel au moteur laisse une ligne (tokens, durée, issue), quelle qu'en soit
 // l'issue, et les limites du forfait signalées par Claude Code sont conservées. Une erreur d'écriture du
 // journal ne doit jamais empêcher une réponse : elle est seulement signalée dans la console.
+import type { UsageKind } from '../../shared/types';
 import type { Db } from '../db/connection';
 import { insertPlanLimit, insertUsageEvent } from '../db/repositories/usage';
 import { ProviderError, type ChatHandlers, type ChatProvider, type ChatRequest } from './provider';
 
 export interface MeterContext {
-  kind: 'reply' | 'title';
+  kind: UsageKind;
   conversationId: string | null;
   /** Réponse enregistrée qui reçoit le texte (absent pour un titre). */
   messageId: string | null;
+  /** Requête hors conversation (agents proposés par l'IA) : projet et agent concernés. */
+  projectId?: string | null;
+  agentId?: string | null;
 }
 
 /** Horloge injectable (tests) : millisecondes depuis 1970. */
@@ -83,6 +87,8 @@ export function metered(
             model: fields.model,
             conversationId: context.conversationId,
             messageId: context.messageId,
+            projectId: context.projectId ?? null,
+            agentId: context.agentId ?? null,
             inputTokens: fields.input,
             cacheReadTokens: fields.cacheRead,
             cacheWriteTokens: fields.cacheWrite,

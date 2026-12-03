@@ -71,7 +71,7 @@ test.describe('socle desktop', () => {
         'tickets',
         'usage',
       ],
-      schema: 7,
+      schema: 8,
     });
 
     // Une valeur invalide est refusée par le processus principal.
@@ -523,7 +523,7 @@ test.describe('page Réglages', () => {
     await settings.getByRole('button', { name: 'Sauvegarder maintenant' }).click();
     await expect(settings.getByTestId('backups')).toContainText('manuelle');
     await tab('À propos').click();
-    await expect(settings.getByTestId('about-facts')).toContainText('schéma 7');
+    await expect(settings.getByTestId('about-facts')).toContainText('schéma 8');
     await settings.getByRole('button', { name: 'Retour' }).click();
     await expect(settings).toBeHidden();
 
@@ -1164,5 +1164,129 @@ test.describe('intégration IA', () => {
     await dialog.getByRole('button', { name: 'Supprimer la clé' }).click();
     await expect(dialog.getByTestId('ai-status')).toHaveText('Aucune clé enregistrée');
     await app.close();
+  });
+});
+
+test.describe('agents proposés par l’IA', () => {
+  test('propose, affine et crée une équipe d’agents, puis des sous-agents', async () => {
+    const { page } = await launch(dir, { NUCLEUS_AI_PROVIDER: 'fake' });
+    const inspector = page.getByTestId('inspector');
+    const design = page.getByTestId('agent-design');
+    const items = design.getByTestId('planned-agent');
+    const box = (name: string) => design.getByRole('checkbox', { name: `Créer « ${name} »` });
+    const button = (name: string) => design.getByRole('button', { name, exact: true });
+    const request = design.getByLabel('Vos besoins');
+
+    await page.getByRole('button', { name: 'Charger l’exemple' }).click();
+    await particle(page, 'Projet Alpha').click();
+    await inspector.getByRole('button', { name: 'Créer des agents avec l’IA' }).click();
+    await expect(design.getByRole('heading', { name: 'Créer des agents avec l’IA' })).toBeVisible();
+    await expect(design).toContainText('Pour le projet « Projet Alpha »');
+    await expect(button('Proposer des agents')).toBeDisabled();
+    // La fenêtre ne se ferme pas par mégarde : Échap ne fait rien.
+    await page.keyboard.press('Escape');
+    await expect(design).toBeVisible();
+
+    // Erreur du moteur : message lisible, la demande reste à corriger.
+    await request.fill('[erreur] Une API REST');
+    await button('Proposer des agents').click();
+    await expect(design.getByRole('alert')).toContainText('Limite de requêtes atteinte');
+
+    // Demande annulée pendant la rédaction : retour au formulaire, sans erreur.
+    await request.fill('[lent] Une API REST, sa revue et ses tests');
+    await button('Proposer des agents').click();
+    const busy = design.getByTestId('agent-design-busy');
+    await expect(busy).toContainText('L’IA prépare une proposition…');
+    await expect(busy).toContainText('caractères reçus');
+    await button('Annuler la demande').click();
+    await expect(busy).toBeHidden();
+    await expect(request).toHaveValue('[lent] Une API REST, sa revue et ses tests');
+    await expect(design.getByRole('alert')).toBeHidden();
+
+    // Proposition en arbre : agents, sous-agents et réglages proposés.
+    await request.fill('Une API REST, sa revue et ses tests');
+    await button('Proposer des agents').click();
+    await expect(items).toHaveCount(5);
+    await expect(design).toContainText('Une équipe resserrée');
+    const names = [
+      'Développement API',
+      'Base de données',
+      'Sécurité de l’API',
+      'Revue de code',
+      'Tests automatisés',
+    ];
+    for (const [i, name] of names.entries())
+      await expect(items.nth(i).getByLabel('Nom', { exact: true })).toHaveValue(name);
+    await expect(items.nth(0)).toContainText('modèle par défaut');
+    await expect(items.nth(1)).toContainText('claude-haiku-5-5');
+    await expect(items.nth(2)).toContainText('claude-opus-5-5 · effort élevé');
+    await expect(items.nth(3)).toContainText('Lecture seule');
+    await expect(items.nth(4)).toContainText('Demande confirmation');
+    await expect(button('Créer les 5 agents')).toBeEnabled();
+
+    // Affinage : l'IA ajoute un agent.
+    await design.getByLabel('Affiner la proposition').fill('Ajoute la documentation');
+    await button('Affiner').click();
+    await expect(items).toHaveCount(6);
+    await expect(items.nth(5).getByLabel('Nom', { exact: true })).toHaveValue('Documentation technique');
+
+    // Sélection : décocher un agent décoche ses sous-agents, cocher un sous-agent recoche son agent.
+    await box('Revue de code').uncheck();
+    await expect(button('Créer les 5 agents')).toBeVisible();
+    await box('Développement API').uncheck();
+    await expect(box('Base de données')).not.toBeChecked();
+    await expect(button('Créer les 2 agents')).toBeVisible();
+    await box('Base de données').check();
+    await expect(box('Développement API')).toBeChecked();
+    await expect(box('Sécurité de l’API')).not.toBeChecked();
+    await expect(button('Créer les 4 agents')).toBeVisible();
+
+    // Nom et type modifiables ; un nom vide bloque la création.
+    const testsName = items.nth(4).getByLabel('Nom', { exact: true });
+    await testsName.fill('');
+    await expect(button('Créer les 4 agents')).toBeDisabled();
+    await testsName.fill('Tests de l’API');
+    await items.nth(5).getByLabel('Type', { exact: true }).selectOption({ label: 'Architecture' });
+
+    // Revenir à la demande ne perd pas la proposition.
+    await button('Modifier la demande').click();
+    await expect(request).toHaveValue('Une API REST, sa revue et ses tests');
+    await button('Revenir à la proposition').click();
+    await expect(items.nth(4).getByLabel('Nom', { exact: true })).toHaveValue('Tests de l’API');
+
+    await button('Créer les 4 agents').click();
+    await expect(design).toBeHidden();
+    await expect(page.getByTestId('toast')).toContainText('4 agents créés dans « Projet Alpha »');
+    await expect(inspector).toContainText('Tests de l’API');
+    await expect(inspector).toContainText('Documentation technique');
+    await expect(inspector).not.toContainText('Revue de code');
+    await expect(particle(page, 'Tests de l’API')).toBeVisible();
+
+    // Sous-agents d'un agent : un seul niveau, le modèle est hérité.
+    await particle(page, 'Développement API').click();
+    await expect(inspector).toContainText('Sous-agents (1)');
+    await inspector.getByRole('button', { name: 'Créer des sous-agents avec l’IA' }).click();
+    await expect(design.getByRole('heading', { name: 'Créer des sous-agents avec l’IA' })).toBeVisible();
+    await expect(design).toContainText('Pour l’agent « Développement API »');
+    await request.fill('Des spécialistes du schéma et des requêtes');
+    await button('Proposer des sous-agents').click();
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0).getByLabel('Nom', { exact: true })).toHaveValue('Schéma de données');
+    await expect(items.nth(0)).toContainText('modèle hérité');
+    await expect(items.nth(1)).toContainText('claude-haiku-5-5');
+    await button('Créer les 2 sous-agents').click();
+    await expect(design).toBeHidden();
+    await expect(page.getByTestId('toast')).toContainText('2 agents créés dans « Développement API »');
+    await expect(inspector).toContainText('Sous-agents (3)');
+    await expect(particle(page, 'Requêtes SQL')).toBeVisible();
+
+    // Chaque demande compte dans la consommation, sous le motif « Création d'agents ».
+    await page.getByRole('banner').getByRole('button', { name: 'Consommation' }).click();
+    const usage = page.getByTestId('usage');
+    await usage.getByLabel('Moteur', { exact: true }).selectOption({ label: 'Simulé (tests)' });
+    await expect(usage.getByTestId('usage-stats')).toContainText('créations d’agents');
+    const rows = usage.getByTestId('usage-requests').locator('tbody tr');
+    await expect(rows.filter({ hasText: 'Développement API' }).first()).toContainText('Création d’agents');
+    await expect(rows.filter({ hasText: 'Agents du projet' }).first()).toContainText('Projet Alpha');
   });
 });

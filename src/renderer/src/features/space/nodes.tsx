@@ -2,15 +2,11 @@ import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { memo, type CSSProperties } from 'react';
 import { Icon, type IconName } from '../../ui/Icon';
 import { NucleusMark } from '../../ui/NucleusMark';
+import { particleSize } from './fanLayout';
 import styles from './Space.module.css';
 
-/** Diamètre des particules selon la profondeur : projet, agent, sous-agent, niveaux suivants. */
-export const PARTICLE_SIZES = [62, 46, 36, 30] as const;
+export { PARTICLE_SIZES, particleSize } from './fanLayout';
 export const CORE_SIZE = 112;
-
-export function particleSize(depth: number): number {
-  return PARTICLE_SIZES[Math.min(depth, PARTICLE_SIZES.length) - 1]!;
-}
 
 export interface ParticleData extends Record<string, unknown> {
   kind: 'project' | 'agent';

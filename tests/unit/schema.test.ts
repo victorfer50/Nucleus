@@ -7,7 +7,7 @@ describe('migrations', () => {
   it('crée le schéma complet sur une base vide', async () => {
     const db = openDatabase(':memory:');
     expect(schemaVersion(db)).toBe(0);
-    expect(await migrate(db)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(await migrate(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(schemaVersion(db)).toBe(LATEST_SCHEMA_VERSION);
     expect(countTables(db)).toBe(14);
     db.close();
@@ -27,7 +27,7 @@ describe('migrations', () => {
     add.run('m2', 'c1', 'assistant', 'deux');
     add.run('m3', 'c1', 'user', 'trois');
 
-    expect(await migrate(db)).toEqual([3, 4, 5, 6, 7]);
+    expect(await migrate(db)).toEqual([3, 4, 5, 6, 7, 8]);
     const parents = db.prepare('SELECT id, parent_id FROM messages ORDER BY seq').all();
     expect(parents).toEqual([
       { id: 'm1', parent_id: null },

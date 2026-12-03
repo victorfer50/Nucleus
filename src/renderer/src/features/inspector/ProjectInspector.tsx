@@ -12,7 +12,7 @@ import { askRemoveProject } from '../dialogs/actions';
 import { childrenOf, descendantsOf, type TreeIndex } from '../space/tree';
 import { TicketsTab } from '../tickets/TicketsTab';
 import styles from './Inspector.module.css';
-import { Actions, AgentRow, MiniAdd, Section, dateFormat, plural, requiredName } from './parts';
+import { Actions, AgentAdds, AgentRow, Section, dateFormat, plural, requiredName } from './parts';
 
 type Tab = 'project' | 'tickets';
 const TABS: { value: Tab; label: string }[] = [
@@ -64,6 +64,7 @@ function ProjectTab({ tree, project }: { tree: TreeIndex; project: Project }) {
   );
   const agents = childrenOf(tree, project.id);
   const addAgent = () => openDialog({ kind: 'agent', projectId: project.id, parentId: null });
+  const designAgents = () => openDialog({ kind: 'agent-design', projectId: project.id, parentId: null });
 
   return (
     <>
@@ -95,7 +96,17 @@ function ProjectTab({ tree, project }: { tree: TreeIndex; project: Project }) {
         </Field>
       </Section>
 
-      <Section title="Agents" action={<MiniAdd label="Ajouter un agent" onClick={addAgent} />}>
+      <Section
+        title="Agents"
+        action={
+          <AgentAdds
+            aiLabel="Créer des agents avec l’IA"
+            addLabel="Ajouter un agent"
+            onAi={designAgents}
+            onAdd={addAgent}
+          />
+        }
+      >
         {agents.length === 0 && (
           <p className={styles.note}>
             Aucun agent pour l’instant. Ajoutez-en un pour faire apparaître une branche.

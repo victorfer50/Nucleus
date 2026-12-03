@@ -3,6 +3,8 @@ import { create } from 'zustand';
 export type DialogRequest =
   | { kind: 'project' }
   | { kind: 'agent'; projectId: string; parentId: string | null }
+  /** Agents (ou sous-agents d'un agent) proposés par l'IA. */
+  | { kind: 'agent-design'; projectId: string; parentId: string | null }
   | {
       kind: 'confirm';
       title: string;

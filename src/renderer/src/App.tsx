@@ -58,7 +58,7 @@ export function App() {
     const unsubscribeApp = window.nucleus.app.onEvent((event) => {
       if (event.type === 'open-conversation') {
         void useConversations.getState().openConversation(event.conversationId);
-      } else {
+      } else if (event.type === 'conversations-changed') {
         void useConversations.getState().refresh();
         const current = useConversations.getState().current;
         if (current) void useConversations.getState().reloadCurrent();

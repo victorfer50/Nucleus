@@ -1,14 +1,21 @@
+import type { UsageKind } from '../../../shared/types';
 import { nowIso, uuidv7 } from '../../ids';
 import type { Db } from '../connection';
 
 /** Une requête à enregistrer dans le journal de consommation. */
 export interface UsageInsert {
   at: string;
-  kind: 'reply' | 'title';
+  kind: UsageKind;
   engine: string;
   model: string;
   conversationId: string | null;
   messageId: string | null;
+  /**
+   * Requête hors conversation (agents proposés par l'IA) : le projet et, le cas échéant, l'agent concernés.
+   * Ignorés quand une conversation est donnée (elle porte déjà son projet et son agent).
+   */
+  projectId?: string | null;
+  agentId?: string | null;
   inputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
@@ -24,6 +31,15 @@ export interface UsageInsert {
  * instant (ils restent affichables si la conversation est supprimée ensuite).
  */
 export function insertUsageEvent(db: Db, input: UsageInsert): string {
+  type Context = {
+    conversation_id: string | null;
+    title: string | null;
+    project_id: string | null;
+    project_name: string | null;
+    agent_id: string | null;
+    agent_name: string | null;
+    agent_kind: string | null;
+  };
   const context = input.conversationId
     ? (db
         .prepare(
@@ -34,18 +50,18 @@ export function insertUsageEvent(db: Db, input: UsageInsert): string {
            LEFT JOIN agents a ON a.id = c.agent_id
            WHERE c.id = ?`,
         )
-        .get(input.conversationId) as
-        | {
-            conversation_id: string;
-            title: string;
-            project_id: string;
-            project_name: string | null;
-            agent_id: string | null;
-            agent_name: string | null;
-            agent_kind: string | null;
-          }
-        | undefined)
-    : undefined;
+        .get(input.conversationId) as Context | undefined)
+    : input.projectId
+      ? (db
+          .prepare(
+            `SELECT NULL AS conversation_id, NULL AS title, p.id AS project_id, p.name AS project_name,
+                    a.id AS agent_id, a.name AS agent_name, a.kind AS agent_kind
+             FROM projects p
+             LEFT JOIN agents a ON a.id = ? AND a.project_id = p.id
+             WHERE p.id = ?`,
+          )
+          .get(input.agentId ?? null, input.projectId) as Context | undefined)
+      : undefined;
   const id = uuidv7(Date.parse(input.at) || Date.now());
   db.prepare(
     `INSERT INTO usage_events (
@@ -108,7 +124,7 @@ export function insertPlanLimit(db: Db, input: PlanLimitInsert): void {
 export interface UsageRow {
   id: string;
   at: string;
-  kind: 'reply' | 'title';
+  kind: UsageKind;
   engine: string;
   model: string;
   project_id: string | null;

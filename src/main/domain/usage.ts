@@ -11,6 +11,7 @@ import type {
   UsageSlice,
   UsageTotals,
 } from '../../shared/types';
+import { USAGE_KIND_LABELS } from '../../shared/types';
 import type { Db } from '../db/connection';
 import {
   firstUsageAt,
@@ -143,6 +144,7 @@ function emptyTotals(): UsageTotals {
     requests: 0,
     replies: 0,
     titles: 0,
+    designs: 0,
     conversations: 0,
     inputTokens: 0,
     cacheReadTokens: 0,
@@ -168,6 +170,7 @@ function totalsOf(rows: UsageRow[], costs: (number | null)[]): UsageTotals {
   rows.forEach((row, i) => {
     t.requests++;
     if (row.kind === 'title') t.titles++;
+    else if (row.kind === 'agents') t.designs++;
     else t.replies++;
     if (row.conversation_id) conversations.add(row.conversation_id);
     t.inputTokens += row.input_tokens;
@@ -509,7 +512,7 @@ export function usageCsv(db: Db, filter: UsageFilter, now = Date.now()): string 
     const cost = costOf(row.model, countsOf(row));
     return [
       localDateTime(row.at),
-      row.kind === 'title' ? 'Titre' : 'Réponse',
+      USAGE_KIND_LABELS[row.kind],
       ENGINE_LABELS[row.engine] ?? row.engine,
       row.model,
       projectName(row),

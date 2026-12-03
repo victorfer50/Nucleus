@@ -1,7 +1,15 @@
 // Règles métier des agents et sous-agents : hiérarchie libre dans un projet, héritage de configuration,
 // déplacement sans cycle, suppression d'une branche qui conserve ses conversations.
 import { ROOT_AGENT_DEFAULTS, type Effort } from '../../shared/catalog';
-import type { Agent, AgentConfigPatch, AgentPatch, NewAgent, RemovalImpact } from '../../shared/types';
+import type {
+  Agent,
+  AgentConfigPatch,
+  AgentPatch,
+  AgentTeamInput,
+  NewAgent,
+  PlannedAgent,
+  RemovalImpact,
+} from '../../shared/types';
 import type { Db } from '../db/connection';
 import { UserError } from '../errors';
 import {
@@ -88,6 +96,55 @@ export function createAgent(db: Db, input: NewAgent, defaults: AgentDefaults = R
     });
   })();
   return getAgent(db, id);
+}
+
+/**
+ * Crée d'un coup les agents retenus dans une proposition de l'IA, avec leurs sous-agents : tout ou rien.
+ * Sous le projet, les agents reçoivent les réglages par défaut sauf modèle ou effort proposés ; les
+ * sous-agents (et les agents créés sous un agent existant) héritent de leur parent sauf proposition contraire.
+ */
+export function createAgentTeam(
+  db: Db,
+  input: AgentTeamInput,
+  defaults: AgentDefaults = ROOT_AGENT_DEFAULTS,
+): Agent[] {
+  const ids = db.transaction(() => {
+    const project = getProject(db, input.projectId);
+    if (project.status === 'archived') {
+      throw new HierarchyError('Ce projet est archivé : restaurez-le pour y ajouter des agents.');
+    }
+    checkParent(db, input.projectId, input.parentId);
+    if (input.parentId !== null && input.agents.some((a) => a.children.length > 0)) {
+      throw new HierarchyError('Les sous-agents proposés pour un agent ne peuvent pas avoir de sous-agents.');
+    }
+    const created: string[] = [];
+    const insert = (agent: PlannedAgent, parentId: string | null, root: boolean) => {
+      getAgentType(db, agent.kind);
+      const id = insertAgent(db, {
+        projectId: input.projectId,
+        parentId,
+        name: agent.name,
+        role: agent.role,
+        description: agent.description,
+        kind: agent.kind,
+        position: nextAgentPosition(db, input.projectId, parentId),
+        config: {
+          model: agent.model ?? (root ? defaults.model : null),
+          effort: agent.effort ?? (root ? defaults.effort : null),
+          maxTokens: root ? defaults.maxTokens : null,
+          systemPrompt:
+            agent.instructions.trim() || defaultSystemPrompt(agent.name, project.name, agent.role),
+          permissionMode: agent.permissionMode,
+          tools: agent.tools,
+        },
+      });
+      created.push(id);
+      for (const child of agent.children) insert(child, id, false);
+    };
+    for (const agent of input.agents) insert(agent, input.parentId, input.parentId === null);
+    return created;
+  })();
+  return ids.map((id) => getAgent(db, id));
 }
 
 export function updateAgent(db: Db, id: string, patch: AgentPatch): Agent {

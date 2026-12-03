@@ -1,0 +1,273 @@
+/* Création d'agents avec l'IA */
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+}
+
+.mark {
+  background: color-mix(in srgb, var(--brand) 16%, var(--panel));
+  color: color-mix(in srgb, var(--brand) 72%, var(--text));
+  border: 2.5px solid color-mix(in srgb, var(--brand) 60%, transparent);
+}
+
+/* Bouton aligné à gauche dans le pied de la fenêtre. */
+.left {
+  margin-right: auto;
+}
+
+/* Attente : un électron en orbite autour du noyau. */
+.busy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 26px 0 8px;
+  text-align: center;
+}
+
+.orbit {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  margin-bottom: 10px;
+  border: 1.5px solid color-mix(in srgb, var(--brand) 35%, transparent);
+  border-radius: 50%;
+  animation: spin 1.6s linear infinite;
+}
+
+.orbit::before {
+  content: '';
+  position: absolute;
+  inset: 19px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: inset -3px -4px 0 rgba(0, 0, 0, 0.18);
+}
+
+.orbit span {
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  margin-left: -4.5px;
+  border-radius: 50%;
+  background: var(--cyan);
+}
+
+.busyTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.busyMeta {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit {
+    animation-duration: 6s;
+  }
+}
+
+/* Proposition */
+.summary {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--brand) 8%, var(--surface));
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.plan,
+.children {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.item {
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.children {
+  border-top: 1px dashed var(--line-2);
+  padding-left: 34px;
+}
+
+.childItem + .childItem {
+  border-top: 1px dashed var(--line-2);
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  transition: opacity 0.2s;
+}
+
+.row[data-off] {
+  opacity: 0.5;
+}
+
+.check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 10px 0 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.typeDisc {
+  width: 34px;
+  height: 34px;
+  margin-top: 2px;
+  border-width: 2px;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.line {
+  display: flex;
+  gap: 8px;
+}
+
+.line .name {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  font-weight: 600;
+}
+
+.line .type {
+  flex: none;
+  width: 150px;
+  height: 34px;
+  background-position:
+    calc(100% - 16px) 14px,
+    calc(100% - 11px) 14px;
+}
+
+.role {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chips li {
+  padding: 2px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.chips li[data-kind='permission'] {
+  border-color: color-mix(in srgb, var(--turquoise) 45%, transparent);
+}
+
+.chips li[data-kind='model'][data-custom] {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.details {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.details summary {
+  width: fit-content;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.details summary:hover {
+  color: var(--text);
+}
+
+.details p {
+  margin: 8px 0 0;
+  line-height: 1.5;
+}
+
+.details pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  max-height: 240px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--bg);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.refine {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.refineRow {
+  display: flex;
+  gap: 8px;
+}
+
+.refineRow > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 560px) {
+  .line {
+    flex-direction: column;
+  }
+
+  .line .type {
+    width: 100%;
+  }
+}

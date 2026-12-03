@@ -10,6 +10,10 @@
   animation: pop-in 0.3s var(--ease) both;
 }
 
+.wide {
+  width: min(760px, calc(100% - 32px));
+}
+
 .modal::backdrop {
   background: var(--scrim);
   animation: fade 0.25s ease both;

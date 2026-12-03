@@ -74,6 +74,9 @@ const api: NucleusApi = {
     move: (id, parentId) => invoke('agents:move', id, parentId),
     removalImpact: (id) => invoke('agents:removal-impact', id),
     remove: (id) => invoke('agents:remove', id),
+    design: (input) => invoke('agents:design', input),
+    cancelDesign: (requestId) => invoke('agents:design-cancel', requestId),
+    createTeam: (input) => invoke('agents:create-team', input),
   },
   agentTypes: {
     list: () => invoke('agentTypes:list'),

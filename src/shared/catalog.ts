@@ -156,7 +156,12 @@ export const LIMITS = {
   maxTokens: 1_000_000,
   conversationTitle: 120,
   message: 100_000,
+  /** Besoins décrits pour une proposition d'agents par l'IA (et chaque précision). */
+  designRequest: 4000,
 } as const;
+
+/** Agents au plus dans une proposition de l'IA, sous-agents compris. */
+export const AGENT_DESIGN_MAX = 12;
 
 /**
  * Tarifs publics de l'API Anthropic, en dollars par million de tokens (relevés le 2 décembre 2026).

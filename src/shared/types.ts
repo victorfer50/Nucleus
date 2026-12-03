@@ -276,6 +276,59 @@ export type AgentPatch = Partial<Pick<Agent, 'name' | 'description' | 'role' | '
 /** Configuration modifiable ; `null` = hériter du parent (modèle, effort, longueur maximale). */
 export type AgentConfigPatch = Partial<Omit<AgentConfig, 'provider'>>;
 
+// ---------------------------------------------------------------------------
+// Agents proposés par l'IA (rubrique Agents d'un projet, Sous-agents d'un agent)
+// ---------------------------------------------------------------------------
+
+/** Modes qu'une proposition de l'IA peut donner : jamais « autonome », que seul l'utilisateur active. */
+export const DESIGN_PERMISSION_MODES = ['read', 'ask'] as const satisfies readonly PermissionMode[];
+export type DesignPermissionMode = (typeof DESIGN_PERMISSION_MODES)[number];
+
+/** Agent proposé par l'IA, vérifié par Nucléus et modifiable avant sa création. */
+export interface PlannedAgent {
+  /** Identifiant propre à la proposition (cases à cocher). */
+  key: string;
+  name: string;
+  /** Identifiant d'un type d'agent existant. */
+  kind: string;
+  role: string;
+  description: string;
+  /** Instructions système de l'agent. */
+  instructions: string;
+  tools: ToolKey[];
+  permissionMode: DesignPermissionMode;
+  /** null = modèle par défaut (agent racine) ou hérité du parent (sous-agent). */
+  model: string | null;
+  effort: Effort | null;
+  /** Sous-agents : un seul niveau. */
+  children: PlannedAgent[];
+}
+
+export interface AgentPlan {
+  /** Explication courte de l'équipe proposée. */
+  summary: string;
+  agents: PlannedAgent[];
+}
+
+export interface AgentDesignRequest {
+  /** Identifiant de la demande : progression et annulation. */
+  requestId: string;
+  projectId: string;
+  /** null = nouveaux agents du projet ; sinon, sous-agents de cet agent. */
+  parentId: string | null;
+  /** Besoins décrits par l'utilisateur. */
+  request: string;
+  /** Affinage : la proposition précédente et la précision ajoutée. */
+  refine: { plan: AgentPlan; note: string } | null;
+}
+
+/** Agents retenus dans une proposition, à créer d'un coup. */
+export interface AgentTeamInput {
+  projectId: string;
+  parentId: string | null;
+  agents: PlannedAgent[];
+}
+
 /** Ce qu'une suppression emporte (ou a emporté), pour la confirmation. */
 export interface RemovalImpact {
   /** Agents supprimés, sous-agents compris. */
@@ -483,7 +536,9 @@ export type AppEvent =
   /** Clic sur une notification de fin de réponse. */
   | { type: 'open-conversation'; conversationId: string }
   /** Conversation modifiée hors de l'interface (titre rédigé par l'IA, archivage automatique…). */
-  | { type: 'conversations-changed' };
+  | { type: 'conversations-changed' }
+  /** Proposition d'agents en cours de rédaction : caractères reçus du moteur. */
+  | { type: 'agent-design-progress'; requestId: string; chars: number };
 
 export const APP_EVENT_CHANNEL = 'app:event';
 
@@ -493,6 +548,15 @@ export const APP_EVENT_CHANNEL = 'app:event';
 
 export const USAGE_PERIODS = ['7d', '30d', '90d', '365d', 'all'] as const;
 export type UsagePeriod = (typeof USAGE_PERIODS)[number];
+
+/** Motif d'une requête : réponse d'un agent, titre rédigé par l'IA, ou équipe d'agents proposée par l'IA. */
+export type UsageKind = 'reply' | 'title' | 'agents';
+
+export const USAGE_KIND_LABELS: Record<UsageKind, string> = {
+  reply: 'Réponse',
+  title: 'Titre',
+  agents: 'Création d’agents',
+};
 
 export interface UsageFilter {
   period: UsagePeriod;
@@ -515,6 +579,8 @@ export interface UsageTotals {
   requests: number;
   replies: number;
   titles: number;
+  /** Propositions d'agents rédigées par l'IA. */
+  designs: number;
   conversations: number;
   inputTokens: number;
   cacheReadTokens: number;
@@ -573,7 +639,7 @@ export interface UsageConversation {
 export interface UsageEventView {
   id: string;
   at: string;
-  kind: 'reply' | 'title';
+  kind: UsageKind;
   engine: string;
   model: string;
   projectName: string;

@@ -27,7 +27,7 @@ import { askRemoveAgent } from '../dialogs/actions';
 import { effectiveConfig, type Inherited } from '../space/inheritance';
 import { CORE_ID, ancestorsOf, childrenOf, descendantsOf, nameOf, type TreeIndex } from '../space/tree';
 import styles from './Inspector.module.css';
-import { Actions, AgentRow, MiniAdd, Section, requiredName } from './parts';
+import { Actions, AgentAdds, AgentRow, Section, requiredName } from './parts';
 
 type Tab = 'profil' | 'prompt' | 'model' | 'tools';
 const TABS: { value: Tab; label: string }[] = [
@@ -55,6 +55,8 @@ export function AgentInspector({ tree, agent }: Props) {
   const level = chain.length; // 1 = agent racine (seul le projet au-dessus)
   const paused = agent.status === 'paused';
   const addSubAgent = () => openDialog({ kind: 'agent', projectId: agent.projectId, parentId: agent.id });
+  const designSubAgents = () =>
+    openDialog({ kind: 'agent-design', projectId: agent.projectId, parentId: agent.id });
 
   return (
     <>
@@ -87,7 +89,14 @@ export function AgentInspector({ tree, agent }: Props) {
       </header>
 
       <Tabs label="Configuration de l’agent" tabs={TABS} value={tab} onChange={setTab} color={colors.ink} />
-      {tab === 'profil' && <ProfileTab tree={tree} agent={agent} onAddSubAgent={addSubAgent} />}
+      {tab === 'profil' && (
+        <ProfileTab
+          tree={tree}
+          agent={agent}
+          onAddSubAgent={addSubAgent}
+          onDesignSubAgents={designSubAgents}
+        />
+      )}
       {tab === 'prompt' && <PromptTab agent={agent} />}
       {tab === 'model' && <ModelTab tree={tree} agent={agent} />}
       {tab === 'tools' && <ToolsTab agent={agent} />}
@@ -111,7 +120,12 @@ export function AgentInspector({ tree, agent }: Props) {
   );
 }
 
-function ProfileTab({ tree, agent, onAddSubAgent }: Props & { onAddSubAgent: () => void }) {
+function ProfileTab({
+  tree,
+  agent,
+  onAddSubAgent,
+  onDesignSubAgents,
+}: Props & { onAddSubAgent: () => void; onDesignSubAgents: () => void }) {
   const select = useSpace((s) => s.select);
   const updateAgent = useSpace((s) => s.updateAgent);
   const moveAgent = useSpace((s) => s.moveAgent);
@@ -182,7 +196,14 @@ function ProfileTab({ tree, agent, onAddSubAgent }: Props & { onAddSubAgent: () 
       </Section>
       <Section
         title={children.length ? `Sous-agents (${children.length})` : 'Sous-agents'}
-        action={<MiniAdd label="Ajouter un sous-agent" onClick={onAddSubAgent} />}
+        action={
+          <AgentAdds
+            aiLabel="Créer des sous-agents avec l’IA"
+            addLabel="Ajouter un sous-agent"
+            onAi={onDesignSubAgents}
+            onAdd={onAddSubAgent}
+          />
+        }
       >
         {children.length === 0 && (
           <p className={styles.note}>

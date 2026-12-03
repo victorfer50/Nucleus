@@ -3,6 +3,7 @@ import type {
   Agent,
   AgentConfigPatch,
   AgentPatch,
+  AgentTeamInput,
   AgentType,
   AgentTypePatch,
   NewAgent,
@@ -49,6 +50,8 @@ interface SpaceState {
   restoreProject: (id: string) => Promise<void>;
   removeProject: (id: string) => Promise<void>;
   createAgent: (input: NewAgent) => Promise<Agent | null>;
+  /** Agents retenus d'une proposition de l'IA, créés d'un coup ; leur branche s'ouvre dans l'espace. */
+  createAgentTeam: (input: AgentTeamInput) => Promise<Agent[] | null>;
   updateAgent: (id: string, patch: AgentPatch) => Promise<void>;
   configureAgent: (id: string, patch: AgentConfigPatch) => Promise<void>;
   moveAgent: (id: string, parentId: string | null) => Promise<void>;
@@ -205,6 +208,17 @@ export const useSpace = create<SpaceState>()((set, get) => {
         get().select(agent.id, { toggle: false });
         toast().show(`« ${agent.name} » ajouté à « ${nameOf(agent.parentId ?? agent.projectId)} »`);
         return agent;
+      }),
+
+    createAgentTeam: (input) =>
+      attempt(async () => {
+        const agents = await api().agents.createTeam(input);
+        await refresh();
+        const target = input.parentId ?? input.projectId;
+        get().select(target, { toggle: false });
+        const n = agents.length;
+        toast().show(`${n} ${n > 1 ? 'agents créés' : 'agent créé'} dans « ${nameOf(target)} »`);
+        return agents;
       }),
 
     updateAgent: (id, patch) =>

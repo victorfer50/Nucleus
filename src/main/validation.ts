@@ -1,6 +1,7 @@
 // Schémas de validation des données reçues de l'interface, appliqués avant toute requête SQL.
 import { z } from 'zod';
 import {
+  AGENT_DESIGN_MAX,
   AGENT_TYPE_ICONS,
   COLOR_KEYS,
   EFFORTS,
@@ -11,7 +12,9 @@ import {
 } from '../shared/catalog';
 import type {
   AgentConfigPatch,
+  AgentDesignRequest,
   AgentPatch,
+  AgentTeamInput,
   AgentTypePatch,
   ConversationQuery,
   ConversationScope,
@@ -25,7 +28,7 @@ import type {
   ProjectPatch,
   UsageFilter,
 } from '../shared/types';
-import { INTEGRATION_KINDS, USAGE_PERIODS } from '../shared/types';
+import { DESIGN_PERMISSION_MODES, INTEGRATION_KINDS, USAGE_PERIODS } from '../shared/types';
 
 export const idSchema = z.string().min(1).max(64);
 
@@ -75,6 +78,58 @@ export const agentConfigPatchSchema: z.ZodType<AgentConfigPatch> = z.strictObjec
   maxTokens: z.number().int().min(1).max(LIMITS.maxTokens).nullable().optional(),
   permissionMode: z.enum(PERMISSION_MODE_KEYS).optional(),
   tools: z.array(z.enum(TOOL_KEYS)).max(TOOL_KEYS.length).optional(),
+});
+
+// Agents proposés par l'IA
+
+const plannedFields = {
+  key: z.string().min(1).max(64),
+  name: nameSchema,
+  kind: idSchema,
+  role: roleSchema,
+  description: descriptionSchema,
+  instructions: z.string().max(LIMITS.systemPrompt),
+  tools: z.array(z.enum(TOOL_KEYS)).max(TOOL_KEYS.length),
+  permissionMode: z.enum(DESIGN_PERMISSION_MODES),
+  model: modelSchema,
+  effort: z.enum(EFFORTS).nullable(),
+};
+/** Sous-agent proposé : un seul niveau, sans sous-agents. */
+const plannedChildSchema = z.strictObject({ ...plannedFields, children: z.array(z.never()).max(0) });
+const plannedAgentSchema = z.strictObject({
+  ...plannedFields,
+  children: z.array(plannedChildSchema).max(AGENT_DESIGN_MAX),
+});
+const plannedAgentsSchema = z
+  .array(plannedAgentSchema)
+  .max(AGENT_DESIGN_MAX)
+  .refine(
+    (agents) => agents.reduce((n, a) => n + 1 + a.children.length, 0) <= AGENT_DESIGN_MAX,
+    `${AGENT_DESIGN_MAX} agents au plus, sous-agents compris.`,
+  );
+const designTextSchema = z
+  .string()
+  .trim()
+  .min(1, 'Décrivez vos besoins.')
+  .max(LIMITS.designRequest, 'Cette demande est trop longue.');
+
+export const agentDesignRequestSchema: z.ZodType<AgentDesignRequest> = z.strictObject({
+  requestId: idSchema,
+  projectId: idSchema,
+  parentId: idSchema.nullable(),
+  request: designTextSchema,
+  refine: z
+    .strictObject({
+      plan: z.strictObject({ summary: z.string().max(2000), agents: plannedAgentsSchema }),
+      note: designTextSchema,
+    })
+    .nullable(),
+});
+
+export const agentTeamSchema: z.ZodType<AgentTeamInput> = z.strictObject({
+  projectId: idSchema,
+  parentId: idSchema.nullable(),
+  agents: plannedAgentsSchema.refine((agents) => agents.length > 0, 'Choisissez au moins un agent.'),
 });
 
 // Types d'agent (Réglages › Types d'agent)

@@ -218,6 +218,7 @@ async function start(): Promise<void> {
     },
     ai,
     integrations,
+    sendApp,
     shell,
     dataDir,
     backupDir,
