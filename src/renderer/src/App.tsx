@@ -16,7 +16,6 @@ import { playReplySound } from './lib/sound';
 import { useAi } from './stores/ai';
 import { useConversations } from './stores/conversations';
 import { useLayout } from './stores/layout';
-import { usePage } from './stores/page';
 import { useSettings } from './stores/settings';
 import { useSpace } from './stores/space';
 import { useTheme } from './stores/theme';
@@ -44,7 +43,7 @@ export function App() {
         if (lastConversationId && !useConversations.getState().open) {
           const conversation = await window.nucleus.conversations.get(lastConversationId).catch(() => null);
           if (conversation?.status === 'active')
-            void useConversations.getState().openConversation(conversation.id);
+            void useConversations.getState().openConversation(conversation.id, { keepPage: true });
         }
       });
     // Réponses des agents diffusées en continu par le processus principal ; son à la fin de chacune.
@@ -58,7 +57,6 @@ export function App() {
     // Notification cliquée, titre rédigé par l'IA, archivage automatique.
     const unsubscribeApp = window.nucleus.app.onEvent((event) => {
       if (event.type === 'open-conversation') {
-        usePage.getState().closePages();
         void useConversations.getState().openConversation(event.conversationId);
       } else {
         void useConversations.getState().refresh();

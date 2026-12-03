@@ -14,6 +14,7 @@ import type {
 import { DEFAULT_SETTINGS } from '../../../shared/types';
 import { errorMessage } from '../lib/errors';
 import { useDialogs } from './dialogs';
+import { usePage } from './page';
 import { useSettings } from './settings';
 import { useToast } from './toast';
 
@@ -75,7 +76,11 @@ interface ConversationsState {
   refresh: () => Promise<void>;
   loadMore: () => Promise<void>;
 
-  openConversation: (id: string) => Promise<void>;
+  /**
+   * Ouvre une conversation ; la page Réglages ou Consommation se ferme pour la montrer, sauf avec `keepPage`
+   * (ouverture au démarrage, relecture après un changement de structure).
+   */
+  openConversation: (id: string, options?: { keepPage?: boolean }) => Promise<void>;
   /** Recharge la conversation ouverte (titre changé hors de l'interface…). */
   reloadCurrent: () => Promise<void>;
   openDraft: (
@@ -318,7 +323,8 @@ export const useConversations = create<ConversationsState>()((set, get) => {
       }));
     },
 
-    openConversation: async (id) => {
+    openConversation: async (id, options) => {
+      if (!options?.keepPage) usePage.getState().closePages();
       set({
         open: { kind: 'conversation', id },
         current: null,
@@ -352,7 +358,9 @@ export const useConversations = create<ConversationsState>()((set, get) => {
       if (conversation && get().current?.id === conversation.id) patch(conversation);
     },
 
-    openDraft: (projectId, agentId, seed) =>
+    openDraft: (projectId, agentId, seed) => {
+      // Le brouillon s'affiche au centre : la page ouverte (Réglages, Consommation) se ferme.
+      usePage.getState().closePages();
       set({
         open: {
           kind: 'draft',
@@ -364,7 +372,8 @@ export const useConversations = create<ConversationsState>()((set, get) => {
         messages: [],
         olderCursor: null,
         replyError: null,
-      }),
+      });
+    },
 
     close: () => set({ open: null, current: null, messages: [], olderCursor: null, replyError: null }),
 

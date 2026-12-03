@@ -54,7 +54,7 @@ export function useConversationSync(): void {
     }
     // L'agent a pu être supprimé : on relit la conversation (nom conservé).
     if (current && current.agentId && !space.agents.some((a) => a.id === current.agentId)) {
-      void conversations.openConversation(current.id);
+      void conversations.openConversation(current.id, { keepPage: true });
     }
   }, [structure]);
 }

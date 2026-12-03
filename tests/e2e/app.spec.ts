@@ -868,7 +868,7 @@ test.describe('page Consommation', () => {
     await expect(usage.getByTestId('usage-stats')).toContainText('Tokens traités');
     await expect(usage.getByTestId('usage-stats')).toContainText('vs 30 j précédents');
     await expect(usage.getByTestId('usage-projects')).toContainText('Projet Alpha');
-    await expect(usage.getByTestId('usage-agents')).toContainText('Migration des données');
+    await expect(usage.getByTestId('usage-agents').locator('li').first()).toBeVisible();
     await expect(usage.getByTestId('usage-limits')).toContainText('Limite atteinte');
     await expect(usage.getByTestId('usage-timeline').locator('svg')).toBeVisible();
     const rows = usage.getByTestId('usage-requests').locator('tbody tr');
@@ -880,6 +880,8 @@ test.describe('page Consommation', () => {
     await usage.getByLabel('Moteur', { exact: true }).selectOption({ label: 'Simulé (tests)' });
     await expect(usage.getByTestId('usage-projects').locator('li')).toHaveCount(1);
     await expect(usage.getByTestId('usage-projects')).toContainText('Projet Gamma');
+    // L'exemple change avec la date du jour ; la réponse du test, elle, est seule avec ce moteur.
+    await expect(usage.getByTestId('usage-agents')).toContainText('Migration des données');
     const count = await rows.count();
     expect(count).toBeGreaterThan(0);
     for (let i = 0; i < count; i++) await expect(rows.nth(i)).toContainText('Simulé (tests)');
@@ -913,14 +915,41 @@ test.describe('page Consommation', () => {
     await top.click();
     await expect(usage).toBeHidden();
     await expect(chat.getByRole('heading', { name: title })).toBeVisible();
-    await titleBar.getByRole('button', { name: 'Consommation' }).click();
-    await titleBar.getByRole('button', { name: 'Réglages', exact: true }).click();
-    await expect(page.getByTestId('settings')).toBeVisible();
-    await expect(page.getByTestId('usage')).toBeHidden();
-    await titleBar.getByRole('button', { name: 'Consommation' }).click();
-    await expect(page.getByTestId('settings')).toBeHidden();
-    await page.getByTestId('usage').getByRole('button', { name: 'Retour' }).click();
-    await expect(page.getByTestId('usage')).toBeHidden();
+    const settings = page.getByTestId('settings');
+    const usageButton = titleBar.getByRole('button', { name: 'Consommation' });
+    const settingsButton = titleBar.getByRole('button', { name: 'Réglages', exact: true });
+
+    // Un second clic sur le bouton de la page ouverte la referme : la conversation réapparaît.
+    await usageButton.click();
+    await expect(usage).toBeVisible();
+    await usageButton.click();
+    await expect(usage).toBeHidden();
+    await settingsButton.click();
+    await expect(settings).toBeVisible();
+    await expect(settingsButton).toHaveAttribute('aria-pressed', 'true');
+    await settingsButton.click();
+    await expect(settings).toBeHidden();
+    await expect(chat.getByRole('heading', { name: title })).toBeVisible();
+
+    await usageButton.click();
+    await settingsButton.click();
+    await expect(settings).toBeVisible();
+    await expect(usage).toBeHidden();
+    await usageButton.click();
+    await expect(settings).toBeHidden();
+    await usage.getByRole('button', { name: 'Retour' }).click();
+    await expect(usage).toBeHidden();
+
+    // Une conversation choisie à gauche ferme la page ouverte et s'affiche.
+    await settingsButton.click();
+    const other = page
+      .getByTestId('conversation-list')
+      .locator('[data-testid="conversation-item"] > button:not([aria-current])')
+      .first();
+    const otherTitle = (await other.locator('[class*="itemTitle"]').textContent())!;
+    await other.click();
+    await expect(settings).toBeHidden();
+    await expect(chat.getByRole('heading', { name: otherTitle })).toBeVisible();
     await app.close();
   });
 });

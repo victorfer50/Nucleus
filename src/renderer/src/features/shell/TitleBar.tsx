@@ -17,6 +17,7 @@ export function TitleBar() {
   const rightOpen = useLayout((s) => s.rightOpen);
   const update = useLayout((s) => s.update);
   const usage = usePage((s) => s.usage);
+  const settings = usePage((s) => s.settings !== null);
   const themeLabel = theme === 'dark' ? 'Passer au thème clair' : 'Passer au thème sombre';
 
   return (
@@ -57,10 +58,11 @@ export function TitleBar() {
           <Icon name="panelRight" />
         </button>
         <span className={styles.separator} />
+        {/* Bascules : un second clic sur le bouton de la page ouverte la referme. */}
         <button
           type="button"
           className={styles.iconButton}
-          onClick={() => usePage.getState().openUsage()}
+          onClick={() => (usage ? usePage.getState().closePages() : usePage.getState().openUsage())}
           aria-pressed={usage}
           aria-label="Consommation"
           title="Consommation"
@@ -70,7 +72,8 @@ export function TitleBar() {
         <button
           type="button"
           className={styles.iconButton}
-          onClick={() => usePage.getState().openSettings()}
+          onClick={() => (settings ? usePage.getState().closePages() : usePage.getState().openSettings())}
+          aria-pressed={settings}
           aria-label="Réglages"
           title="Réglages"
         >

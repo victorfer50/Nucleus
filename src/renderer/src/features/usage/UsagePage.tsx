@@ -381,10 +381,8 @@ function RankingCards({ report }: { report: UsageReport }) {
 }
 
 function TopConversations({ report }: { report: UsageReport }) {
-  const open = (id: string) => {
-    usePage.getState().closePages();
-    void useConversations.getState().openConversation(id);
-  };
+  // Ouvrir la conversation ferme la page.
+  const open = (id: string) => void useConversations.getState().openConversation(id);
   return (
     <Card title="Conversations les plus coûteuses" hint="Équivalent API" testId="usage-conversations">
       {report.topConversations.length ? (
