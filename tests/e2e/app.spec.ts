@@ -3,17 +3,21 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Lance l'application construite (out/) avec un dossier de données jetable.
-async function launch(
-  userDataDir: string,
-  extraEnv: Record<string, string> = {},
-): Promise<{ app: ElectronApplication; page: Page }> {
-  const env = Object.fromEntries(
+/** Environnement de l'application construite (out/), avec un dossier de données jetable. */
+function launchEnv(userDataDir: string, extraEnv: Record<string, string> = {}): Record<string, string> {
+  return Object.fromEntries(
     Object.entries({ ...process.env, NUCLEUS_USER_DATA: userDataDir, ...extraEnv }).filter(
       (entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RENDERER_URL',
     ),
   );
-  const app = await electron.launch({ args: ['.'], env });
+}
+
+// Lance l'application construite et attend que son interface soit prête.
+async function launch(
+  userDataDir: string,
+  extraEnv: Record<string, string> = {},
+): Promise<{ app: ElectronApplication; page: Page }> {
+  const app = await electron.launch({ args: ['.'], env: launchEnv(userDataDir, extraEnv) });
   running.push(app);
   const page = await app.firstWindow();
   await expect(page.getByTestId('app-ready')).toBeVisible();
@@ -105,6 +109,41 @@ test.describe('socle desktop', () => {
     await expect(page.getByRole('complementary', { name: 'Conversations' })).toBeHidden();
     await expect(page.getByRole('complementary', { name: 'Informations' })).toBeVisible();
     await app.close();
+  });
+
+  test('montre le splashscreen pendant l’ouverture, puis la fenêtre principale chargée', async () => {
+    const app = await electron.launch({ args: ['.'], env: launchEnv(dir) });
+    running.push(app);
+    // Le splash est une fenêtre native (pas une page) ; la fenêtre principale se prépare cachée derrière.
+    const windows = () =>
+      app.evaluate(({ BaseWindow, BrowserWindow }) => {
+        const splash = BaseWindow.getAllWindows().find((w) => !(w instanceof BrowserWindow));
+        return {
+          splash:
+            splash && !splash.isDestroyed()
+              ? { ...splash.getContentBounds(), visible: splash.isVisible() }
+              : null,
+          mainVisible: BrowserWindow.getAllWindows()[0]?.isVisible() ?? false,
+          count: BaseWindow.getAllWindows().length,
+        };
+      });
+    await expect
+      .poll(async () => (await windows()).splash?.visible ?? false, { intervals: [20], timeout: 20_000 })
+      .toBe(true);
+    const during = await windows();
+    expect(during.mainVisible).toBe(false);
+    expect(during.splash!.width).toBeGreaterThanOrEqual(360);
+    expect(during.splash!.height).toBeGreaterThanOrEqual(300);
+
+    // L'interface prête, la fenêtre principale s'affiche et le splash se ferme.
+    const page = await app.firstWindow();
+    await expect(page.getByTestId('app-ready')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const state = await windows();
+        return state.mainVisible && state.splash === null && state.count === 1;
+      })
+      .toBe(true);
   });
 });
 

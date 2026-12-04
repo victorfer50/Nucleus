@@ -30,6 +30,7 @@ const api: NucleusApi = {
     setOpenAtLogin: (enabled) => invoke('app:set-open-at-login', enabled),
     openDataFolder: () => invoke('app:open-data-folder'),
     openLog: () => invoke('app:open-log'),
+    ready: () => invoke('app:ready'),
     onEvent: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, payload: AppEvent) => listener(payload);
       ipcRenderer.on(APP_EVENT_CHANNEL, handler);

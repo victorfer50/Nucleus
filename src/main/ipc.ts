@@ -154,6 +154,8 @@ export interface IpcDependencies {
   getWindow: () => BrowserWindow | null;
   /** Redémarre Nucléus (restauration, import, effacement). */
   relaunch: () => void;
+  /** L'interface a chargé ce qu'il faut pour s'ouvrir : fin du splashscreen. */
+  onRendererReady: () => void;
 }
 
 /**
@@ -232,6 +234,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     appendLog(deps.logFile, 'INFO', ['Journal ouvert depuis les réglages']);
     return openPath(deps.logFile);
   });
+  handle('app:ready', z.tuple([]), () => deps.onRendererReady());
 
   handle('sound:import', z.tuple([]), async () => {
     const file = await openFile({

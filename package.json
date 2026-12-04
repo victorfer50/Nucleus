@@ -20,7 +20,8 @@
     "test:e2e": "electron-vite build && playwright test",
     "check": "npm run typecheck && npm run lint && npm test",
     "dist": "electron-vite build && electron-builder --win",
-    "icon": "electron scripts/generate-icon.cjs"
+    "icon": "electron scripts/generate-icon.cjs",
+    "splash-wordmark": "electron scripts/generate-splash-wordmark.cjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",

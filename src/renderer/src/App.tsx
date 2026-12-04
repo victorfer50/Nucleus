@@ -13,6 +13,7 @@ import { UsagePage } from './features/usage/UsagePage';
 import { NucleusSpace } from './features/space/NucleusSpace';
 import { useAppearanceEffects } from './lib/appearance';
 import { playReplySound } from './lib/sound';
+import { firstConversationList, loadFonts, signalReadyWhenLoaded } from './lib/startup';
 import { useAi } from './stores/ai';
 import { useConversations } from './stores/conversations';
 import { useLayout } from './stores/layout';
@@ -29,12 +30,22 @@ export function App() {
   useAppearanceEffects();
 
   useEffect(() => {
-    void useLayout.getState().init();
-    void useSpace.getState().load();
+    // Ouverture : tout ce qui suit se charge derrière le splashscreen (voir lib/startup).
+    const conversationsListed = firstConversationList();
+    const layout = useLayout.getState().init();
+    const space = useSpace
+      .getState()
+      .load()
+      .then(() => {
+        // La liste des conversations suit les projets ; un espace vide n'en a pas.
+        const data = useSpace.getState().data;
+        if (data && (data.projects.length > 0 || data.agents.length > 0)) return conversationsListed;
+      });
+    // État des moteurs d'IA : pas attendu (la vérification de Claude Code peut prendre quelques secondes).
     void useAi.getState().load();
-    void useTheme.getState().init();
+    const theme = useTheme.getState().init();
     // Réglages, puis vue d'ouverture : la dernière conversation si c'est le choix de l'utilisateur.
-    void useSettings
+    const settings = useSettings
       .getState()
       .load()
       .then(async () => {
@@ -43,9 +54,10 @@ export function App() {
         if (lastConversationId && !useConversations.getState().open) {
           const conversation = await window.nucleus.conversations.get(lastConversationId).catch(() => null);
           if (conversation?.status === 'active')
-            void useConversations.getState().openConversation(conversation.id, { keepPage: true });
+            await useConversations.getState().openConversation(conversation.id, { keepPage: true });
         }
       });
+    void signalReadyWhenLoaded([layout, space, theme, settings, loadFonts()]);
     // Réponses des agents diffusées en continu par le processus principal ; son à la fin de chacune.
     const unsubscribe = window.nucleus.ai.onEvent((event) => {
       useConversations.getState().handleEvent(event);

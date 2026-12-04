@@ -42,9 +42,28 @@ export interface MainWindowOptions {
   settings: SettingsStore;
   devServerUrl?: string;
   iconPath?: string;
+  /**
+   * La fenêtre reste cachée jusqu'à `revealMainWindow` (splashscreen : affichée une fois l'interface
+   * chargée). Sinon, elle s'affiche à sa première image.
+   */
+  deferShow?: boolean;
 }
 
-export function createMainWindow({ settings, devServerUrl, iconPath }: MainWindowOptions): BrowserWindow {
+/** Affiche la fenêtre principale, agrandie si elle l'était à la dernière fermeture. */
+export function revealMainWindow(win: BrowserWindow, maximized: boolean): void {
+  if (win.isDestroyed() || win.isVisible()) return;
+  // maximize() affiche aussi la fenêtre : appelé seulement ici pour qu'elle ne paraisse pas trop tôt.
+  if (maximized) win.maximize();
+  win.show();
+  win.focus();
+}
+
+export function createMainWindow({
+  settings,
+  devServerUrl,
+  iconPath,
+  deferShow,
+}: MainWindowOptions): BrowserWindow {
   const theme = resolveTheme(settings.get('theme'));
   const saved = settings.getWindowState();
   const chrome = CHROME[theme];
@@ -73,8 +92,10 @@ export function createMainWindow({ settings, devServerUrl, iconPath }: MainWindo
     },
   });
 
-  if (saved?.maximized) win.maximize();
-  win.once('ready-to-show', () => win.show());
+  if (!deferShow) {
+    if (saved?.maximized) win.maximize();
+    win.once('ready-to-show', () => win.show());
+  }
 
   win.on('close', () => {
     const bounds = win.getNormalBounds();

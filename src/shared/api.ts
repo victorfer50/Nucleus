@@ -61,6 +61,7 @@ export interface IpcContract {
   'app:set-open-at-login': { args: [enabled: boolean]; result: void };
   'app:open-data-folder': { args: []; result: void };
   'app:open-log': { args: []; result: void };
+  'app:ready': { args: []; result: void };
   'sound:import': { args: []; result: string | null };
   'sound:get': { args: []; result: { name: string; data: Uint8Array } | null };
   'sound:remove': { args: []; result: void };
@@ -183,6 +184,8 @@ export interface NucleusApi {
     openDataFolder(): Promise<void>;
     /** Ouvre le journal de diagnostic. */
     openLog(): Promise<void>;
+    /** Interface chargée et peinte : la fenêtre principale peut remplacer le splashscreen. */
+    ready(): Promise<void>;
     /** Événements du processus principal (notification cliquée…) ; renvoie la fonction de désabonnement. */
     onEvent(listener: (event: AppEvent) => void): () => void;
   };

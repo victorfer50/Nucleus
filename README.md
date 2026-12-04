@@ -18,16 +18,17 @@ Aucun outil de compilation C++ n’est nécessaire : SQLite est fourni précompi
 
 ## Commandes
 
-| Commande           | Effet                                                                     |
-| ------------------ | ------------------------------------------------------------------------- |
-| `npm install`      | Installe les dépendances                                                  |
-| `npm run dev`      | Lance l’application en développement (rechargement à chaud, F12 = outils) |
-| `npm run build`    | Construit l’application dans `out/`                                       |
-| `npm start`        | Lance la version construite                                               |
-| `npm run check`    | Types + lint + tests unitaires                                            |
-| `npm run test:e2e` | Construit puis teste l’application Electron de bout en bout               |
-| `npm run dist`     | Produit l’installateur Windows dans `dist/`                               |
-| `npm run icon`     | Régénère `resources/icon.png`                                             |
+| Commande                  | Effet                                                                       |
+| ------------------------- | --------------------------------------------------------------------------- |
+| `npm install`             | Installe les dépendances                                                    |
+| `npm run dev`             | Lance l’application en développement (rechargement à chaud, F12 = outils)   |
+| `npm run build`           | Construit l’application dans `out/`                                         |
+| `npm start`               | Lance la version construite                                                 |
+| `npm run check`           | Types + lint + tests unitaires                                              |
+| `npm run test:e2e`        | Construit puis teste l’application Electron de bout en bout                 |
+| `npm run dist`            | Produit l’installateur Windows dans `dist/`                                 |
+| `npm run icon`            | Régénère `resources/icon.png`                                               |
+| `npm run splash-wordmark` | Régénère le nom « Nucléus » du splashscreen (`src/main/splash/wordmark.ts`) |
 
 Lors du premier `npm install`, si Electron n’a pas été téléchargé, lancer `npx install-electron`.
 
@@ -91,6 +92,19 @@ sous-agents), moteur et modèle ; courbe, répartition par modèle, classements 
 d’activité, conversations les plus coûteuses, limites du forfait signalées par Claude Code et détail des
 requêtes, exportable en CSV pour un tableur.
 
+## Ouverture
+
+Au lancement, un splashscreen s’affiche au centre de l’écran dès qu’il peut être dessiné : les particules de l’emblème se
+rassemblent, puis un électron tourne autour du noyau tant que dure le chargement. Pendant ce temps, la fenêtre
+principale se prépare cachée (projets, agents, réglages, disposition, conversations, dernière conversation,
+polices) et Claude Code est vérifié ; elle s’affiche complète dès que tout est prêt, et le splash s’efface en
+fondu. Il reste au moins 0,9 s pour que l’animation ne soit pas coupée, sans attente au-delà du chargement.
+Avec « Réduire les animations » (Réglages › Apparence ou Windows), l’emblème reste immobile.
+
+Le splash est une fenêtre native sans page web : ses images sont calculées par le processus principal, ce qui
+lui permet de s’afficher avant que Windows ait démarré le processus de l’interface. Il attend seulement le
+processus GPU de Chromium, qui dessine toutes les fenêtres : affiché plus tôt, il resterait blanc.
+
 ## Dossiers des projets
 
 Chaque nouveau projet peut avoir son propre dossier sur le disque, pour y ranger son code ou un dépôt Git. Il
@@ -130,7 +144,7 @@ relire et compléter avant de l’envoyer.
 ```
 src/
 ├── shared/     types et contrat IPC partagés (ni Node ni DOM)
-├── main/       processus principal : fenêtre, sécurité, IPC, règles métier (domain/), IA (ai/), tickets (integrations/), base SQLite, réglages
+├── main/       processus principal : fenêtre, splashscreen (splash/), sécurité, IPC, règles métier (domain/), IA (ai/), tickets (integrations/), base SQLite, réglages
 ├── preload/    pont sécurisé : expose window.nucleus à l’interface
 └── renderer/   interface React : espace Nucléus (React Flow), inspecteur modifiable, dialogues, thèmes
 tests/

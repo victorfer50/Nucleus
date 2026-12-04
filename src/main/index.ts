@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, net, safeStorage } from 'electron';
+import { app, BrowserWindow, dialog, Menu, net, safeStorage, systemPreferences } from 'electron';
 import { AI_EVENT_CHANNEL } from '../shared/api';
 import { join } from 'node:path';
 import {
@@ -31,7 +31,8 @@ import { rendererOrigin } from './policy';
 import { applyContentSecurity, registerAppProtocol, registerAppScheme } from './security';
 import { createSettingsStore } from './settings';
 import { createShell } from './shell';
-import { createMainWindow } from './window';
+import { openSplash, type Splash } from './splash/window';
+import { createMainWindow, resolveTheme, revealMainWindow } from './window';
 
 const devServerUrl = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined;
 
@@ -50,6 +51,8 @@ registerAppScheme();
 let mainWindow: BrowserWindow | null = null;
 let db: Db | null = null;
 let aiService: AiService | null = null;
+/** Splashscreen affiché pendant l'ouverture ; null une fois la fenêtre principale affichée. */
+let splash: Splash | null = null;
 
 const BACKUP_CHECK_MS = 6 * 60 * 60 * 1000;
 
@@ -83,6 +86,30 @@ async function start(): Promise<void> {
   if (!app.isPackaged && process.env.NUCLEUS_SEED === 'stress') loadStressData(database);
 
   const settings = createSettingsStore(database);
+
+  // Splashscreen : dès que le thème est connu. La fenêtre principale se prépare cachée derrière lui.
+  splash = openSplash({
+    theme: resolveTheme(settings.get('theme')),
+    reduced:
+      settings.get('appearance').reduceMotion ||
+      systemPreferences.getAnimationSettings().prefersReducedMotion,
+    near: settings.getWindowState(),
+  });
+  const maximized = settings.getWindowState()?.maximized ?? false;
+  let revealTimer: NodeJS.Timeout | undefined;
+  /** Remplace le splash par la fenêtre principale (interface prête, ou en dernier recours). */
+  const reveal = () => {
+    const current = splash;
+    splash = null;
+    clearTimeout(revealTimer);
+    if (!current) return;
+    current.reveal(() => {
+      if (mainWindow) revealMainWindow(mainWindow, maximized);
+      console.info(
+        `Ouverture : splash visible à ${current.shownAt ?? '(jamais)'} ms, fenêtre principale à ${Math.round(process.uptime() * 1000)} ms après le lancement`,
+      );
+    });
+  };
   const keep = () => settings.get('data').backupKeep;
   const shell = createShell({
     settings,
@@ -165,6 +192,8 @@ async function start(): Promise<void> {
     },
   });
   aiService = ai;
+  // Claude Code est vérifié pendant le splash (deux petites commandes) : l'interface trouvera l'état en cache.
+  void ai.status().catch(() => undefined);
   const integrations = createIntegrationService({
     db: database,
     encryptor,
@@ -236,14 +265,23 @@ async function start(): Promise<void> {
       app.relaunch();
       app.quit();
     },
+    onRendererReady: reveal,
   });
 
   mainWindow = createMainWindow({
     settings,
     devServerUrl,
     iconPath: app.isPackaged ? undefined : join(app.getAppPath(), 'resources', 'icon.png'),
+    deferShow: splash !== null,
   });
   shell.attach(mainWindow);
+  if (splash) {
+    // L'interface prévient quand elle est prête (canal app:ready). Si elle ne le fait pas (page en échec,
+    // processus arrêté), la fenêtre s'affiche quand même pour ne pas rester bloqué sur le splash.
+    revealTimer = setTimeout(reveal, 15_000);
+    mainWindow.webContents.once('did-fail-load', reveal);
+    mainWindow.webContents.once('render-process-gone', reveal);
+  }
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -270,7 +308,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (!mainWindow) return;
+    // Pendant le splash, Nucléus est déjà en train de s'ouvrir.
+    if (!mainWindow || splash) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
@@ -287,6 +326,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
+    splash?.close();
     aiService?.generation.cancelAll();
     db?.close();
     db = null;
