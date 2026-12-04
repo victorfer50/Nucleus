@@ -21,6 +21,7 @@
     "src/shared/**/*",
     "src/renderer/src/features/space/tree.ts",
     "src/renderer/src/features/space/fanLayout.ts",
+    "src/renderer/src/features/space/focus.ts",
     "src/renderer/src/lib/format.ts",
     "src/renderer/src/features/usage/format.ts",
     "src/renderer/src/features/chat/parseMarkdown.ts",

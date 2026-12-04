@@ -1,3 +1,8 @@
+// Cadrage de la caméra de l'espace :
+// - rien de sélectionné : tout l'espace ;
+// - un projet ou un agent sélectionné : la branche regardée, avec le noyau et tous les projets pour contexte,
+//   tant que l'ensemble reste lisible ; sinon la branche seule ;
+// - le haut (fil d'Ariane) et le bas (barre de zoom) de l'espace restent libres.
 import type { FanLayout } from './fanLayout';
 import { CORE_ID, childrenOf, type TreeIndex } from './tree';
 
@@ -7,6 +12,30 @@ export interface Rect {
   width: number;
   height: number;
 }
+
+export interface Viewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+type Point = { x: number; y: number };
+
+/** Zoom le plus fort d'un cadrage automatique : l'espace libéré par un panneau fermé grossit le schéma jusque-là. */
+export const MAX_FOCUS_ZOOM = 1.3;
+const MIN_FOCUS_ZOOM = 0.3;
+const FOCUS_PADDING = 0.1;
+/** Zoom sous lequel les noms des agents se masquent (classe `far` de l'espace). */
+export const FAR_ZOOM = 0.7;
+/** Bords de l'espace occupés par le fil d'Ariane (haut) et la barre de zoom (bas). */
+export const FRAME_INSETS: Insets = { top: 64, right: 0, bottom: 72, left: 0 };
 
 const LABEL_MARGIN_X = 120;
 const LABEL_MARGIN_Y = 90;
@@ -55,4 +84,48 @@ export function rectAround(points: { x: number; y: number }[]): Rect {
     y1 = cy + MIN_HEIGHT / 2;
   }
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
+/** Contexte d'une sélection : le noyau et tous les projets affichés sur l'orbite. */
+export function contextIds(layout: FanLayout): string[] {
+  return [CORE_ID, ...[...layout.placements].filter(([, p]) => p.visible && p.depth === 1).map(([id]) => id)];
+}
+
+/**
+ * Vue qui montre `rect` en entier dans la zone libre de l'espace (`width` × `height` moins `insets`),
+ * centrée dans cette zone, sans dépasser MAX_FOCUS_ZOOM.
+ */
+export function viewportFor(
+  rect: Rect,
+  width: number,
+  height: number,
+  insets: Insets = FRAME_INSETS,
+): Viewport {
+  const w = Math.max(1, width - insets.left - insets.right);
+  const h = Math.max(1, height - insets.top - insets.bottom);
+  const fit = Math.min(w / (rect.width * (1 + FOCUS_PADDING)), h / (rect.height * (1 + FOCUS_PADDING)));
+  const zoom = Math.min(MAX_FOCUS_ZOOM, Math.max(MIN_FOCUS_ZOOM, fit));
+  const cx = rect.x + rect.width / 2;
+  const cy = rect.y + rect.height / 2;
+  return { x: insets.left + w / 2 - cx * zoom, y: insets.top + h / 2 - cy * zoom, zoom };
+}
+
+/**
+ * Nœuds que la caméra cadre pour la sélection, d'après leurs positions finales (`at`).
+ * Projet ou agent sélectionné : la branche regardée avec, pour contexte, le noyau et tous les projets ;
+ * si ce contexte obligeait à descendre sous FAR_ZOOM (noms des agents masqués), la branche seule.
+ */
+export function frameIds(
+  tree: TreeIndex,
+  layout: FanLayout,
+  selectedId: string,
+  at: (id: string) => Point | undefined,
+  width: number,
+  height: number,
+): string[] {
+  const branch = focusIds(tree, layout, selectedId);
+  if (pivotOf(tree, layout, selectedId) === CORE_ID) return branch;
+  const all = [...new Set([...contextIds(layout), ...branch])];
+  const points = (ids: string[]) => ids.flatMap((id) => at(id) ?? []);
+  return viewportFor(rectAround(points(all)), width, height).zoom >= FAR_ZOOM ? all : branch;
 }

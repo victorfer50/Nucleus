@@ -10,6 +10,15 @@ import {
   type FanLayout,
 } from '../../src/renderer/src/features/space/fanLayout';
 import {
+  FAR_ZOOM,
+  FRAME_INSETS,
+  MAX_FOCUS_ZOOM,
+  focusIds,
+  frameIds,
+  rectAround,
+  viewportFor,
+} from '../../src/renderer/src/features/space/focus';
+import {
   CORE_ID,
   ancestorsOf,
   buildTree,
@@ -294,5 +303,74 @@ describe('rotation de l’orbite', () => {
     const p = rotatePoint(100, 0, 90);
     expect(p.x).toBeCloseTo(0);
     expect(p.y).toBeCloseTo(100);
+  });
+});
+
+describe('cadrage de la caméra', () => {
+  /** Cinq projets, huit agents dans p1 ; p1 déplié et tourné face à l'utilisateur, comme dans l'espace. */
+  function selectedP1() {
+    const data: SpaceData = {
+      projects: ['p1', 'p2', 'p3', 'p4', 'p5'].map((id, i) => project(id, i)),
+      agents: NAMES.slice(0, 8).map((name, i) => ({ ...agent(`a${i}`, 'p1', null, i), name })),
+      agentTypes: [],
+    };
+    const tree = buildTree(data);
+    const layout = computeFanLayout(tree, new Set(['p1']));
+    const rotation = rotationToFocus(0, layout.projectAngles.get('p1')!);
+    const at = (id: string) => {
+      if (id === CORE_ID) return { x: 0, y: 0 };
+      const p = layout.placements.get(id);
+      return p && rotatePoint(p.x, p.y, rotation);
+    };
+    return { tree, layout, at };
+  }
+
+  it('projet sélectionné : le noyau, tous les projets et ses agents, sans perdre en zoom', () => {
+    const { tree, layout, at } = selectedP1();
+    // Espace d'une fenêtre plein écran, panneaux ouverts (capture de l'utilisateur).
+    const ids = frameIds(tree, layout, 'p1', at, 1265, 1085);
+    expect(ids).toEqual(expect.arrayContaining([CORE_ID, 'p1', 'p2', 'p3', 'p4', 'p5', 'a0', 'a7']));
+    const rect = rectAround(ids.map((id) => at(id)!));
+    const view = viewportFor(rect, 1265, 1085);
+    // Pas moins grand qu'avant, quand seule la branche était cadrée (zoom plafonné à 110 %).
+    expect(view.zoom).toBeGreaterThanOrEqual(1.1);
+    // Toutes les bulles tiennent dans la zone libre, entre le fil d'Ariane et la barre de zoom.
+    for (const id of ids) {
+      const p = at(id)!;
+      const x = p.x * view.zoom + view.x;
+      const y = p.y * view.zoom + view.y;
+      expect(x).toBeGreaterThan(0);
+      expect(x).toBeLessThan(1265);
+      expect(y).toBeGreaterThan(FRAME_INSETS.top);
+      expect(y).toBeLessThan(1085 - FRAME_INSETS.bottom);
+    }
+    // Panneaux fermés : la place gagnée grossit le schéma, sans dépasser le plafond.
+    const wide = viewportFor(rect, 1920, 1085);
+    expect(wide.zoom).toBeGreaterThan(view.zoom);
+    expect(wide.zoom).toBeLessThanOrEqual(MAX_FOCUS_ZOOM);
+  });
+
+  it('espace trop étroit pour l’ensemble : la branche seule, pour garder les noms lisibles', () => {
+    const { tree, layout, at } = selectedP1();
+    const ids = frameIds(tree, layout, 'p1', at, 520, 420);
+    expect(ids).toEqual(focusIds(tree, layout, 'p1'));
+    expect(ids).not.toContain('p3');
+    // Avec l'ensemble, le zoom serait passé sous le seuil où les noms des agents se masquent.
+    const all = frameIds(tree, layout, 'p1', at, 1265, 1085);
+    expect(viewportFor(rectAround(all.map((id) => at(id)!)), 520, 420).zoom).toBeLessThan(FAR_ZOOM);
+  });
+
+  it('rien de sélectionné : tout l’espace, comme avant', () => {
+    const { tree, layout, at } = selectedP1();
+    expect(frameIds(tree, layout, CORE_ID, at, 1265, 1085)).toEqual(focusIds(tree, layout, CORE_ID));
+  });
+
+  it('centre le cadre dans la zone libre, entre le fil d’Ariane et la barre de zoom', () => {
+    const view = viewportFor({ x: -100, y: -50, width: 200, height: 100 }, 1000, 800);
+    expect(view.zoom).toBe(MAX_FOCUS_ZOOM);
+    expect(view.x).toBeCloseTo(500);
+    expect(view.y).toBeCloseTo(FRAME_INSETS.top + (800 - FRAME_INSETS.top - FRAME_INSETS.bottom) / 2);
+    // Plus de place (panneau fermé) : le même cadre se recentre au milieu de la nouvelle largeur.
+    expect(viewportFor({ x: -100, y: -50, width: 200, height: 100 }, 1400, 800).x).toBeCloseTo(700);
   });
 });

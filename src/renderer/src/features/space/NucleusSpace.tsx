@@ -3,7 +3,6 @@ import {
   BackgroundVariant,
   ReactFlow,
   ReactFlowProvider,
-  getViewportForBounds,
   useReactFlow,
   useViewport,
   type Edge,
@@ -21,7 +20,7 @@ import { useTheme } from '../../stores/theme';
 import { Button } from '../../ui/controls';
 import { Icon, type IconName } from '../../ui/Icon';
 import { computeFanLayout, rotatePoint } from './fanLayout';
-import { focusIds, pivotOf, rectAround } from './focus';
+import { contextIds, focusIds, frameIds, pivotOf, rectAround, viewportFor } from './focus';
 import { LinkEdge, type LinkEdgeType } from './LinkEdge';
 import {
   CORE_SIZE,
@@ -36,7 +35,8 @@ import { CORE_ID, ancestorsOf, buildTree, childrenOf, nameOf, projectIdOf } from
 import { ANIMATION_MS, easeOut, lerp, prefersReducedMotion, useOrbitAnimation } from './useOrbitAnimation';
 
 const nodeTypes = { particle: ParticleNode, core: CoreNode };
-const MAX_FOCUS_ZOOM = 1.1;
+/** Recadrage quand la place de l'espace change (panneau ouvert ou fermé, fenêtre redimensionnée). */
+const RESIZE_MS = 300;
 const edgeTypes = { link: LinkEdge };
 
 export function NucleusSpace() {
@@ -171,51 +171,64 @@ function SpaceCanvas() {
 
   // Caméra « suiveuse » : elle cadre la branche regardée en suivant les particules pendant l'animation,
   // si bien que la rotation de l'espace semble se faire autour de la sélection et non du noyau.
+  // Projet ou agent sélectionné : le noyau et tous les projets restent dans le cadre (voir focus.ts).
   const framesRef = useRef(frames);
   useLayoutEffect(() => {
     framesRef.current = frames;
   }, [frames]);
-  const camera = useRef({ raf: 0, first: true });
+  // `manual` : l'utilisateur a déplacé ou zoomé la vue lui-même depuis le dernier cadrage.
+  const camera = useRef({ raf: 0, first: true, manual: false });
+  // Nœuds qui peuvent entrer dans le cadre : la branche regardée et le contexte (noyau, projets).
   const ids = useMemo(
-    () => (tree && layout ? focusIds(tree, layout, selectedId) : []),
+    () =>
+      tree && layout ? [...new Set([...focusIds(tree, layout, selectedId), ...contextIds(layout)])] : [],
     [tree, layout, selectedId],
   );
 
-  const focus = useCallback(() => {
-    cancelAnimationFrame(camera.current.raf);
-    const width = container.current?.clientWidth ?? 900;
-    const height = container.current?.clientHeight ?? 700;
-    if (camera.current.first) {
-      camera.current.first = false;
-      void setViewport({ x: width / 2, y: height / 2, zoom: 1 });
-    }
-    const duration = prefersReducedMotion() ? 0 : ANIMATION_MS + 250;
-    const from = getViewport();
-    const fromCenter = { x: (width / 2 - from.x) / from.zoom, y: (height / 2 - from.y) / from.zoom };
-    const t0 = performance.now();
-
-    const tick = (now: number) => {
-      const k = duration ? easeOut(Math.min(1, (now - t0) / duration)) : 1;
-      // Suit les particules en mouvement, puis converge vers leurs positions finales.
-      const points = ids.flatMap((id) => {
-        if (id === CORE_ID) return [{ x: 0, y: 0 }];
+  const focus = useCallback(
+    (options: { duration?: number } = {}) => {
+      cancelAnimationFrame(camera.current.raf);
+      camera.current.manual = false;
+      const width = container.current?.clientWidth || 900;
+      const height = container.current?.clientHeight || 700;
+      if (camera.current.first) {
+        camera.current.first = false;
+        void setViewport({ x: width / 2, y: height / 2, zoom: 1 });
+      }
+      const end = (id: string) => {
+        if (id === CORE_ID) return { x: 0, y: 0 };
         const p = layout?.placements.get(id);
-        if (!p) return [];
-        const end = rotatePoint(p.x, p.y, rotation);
-        const current = framesRef.current.get(id) ?? end;
-        return [{ x: lerp(current.x, end.x, k), y: lerp(current.y, end.y, k) }];
-      });
-      const to = getViewportForBounds(rectAround(points), width, height, 0.3, MAX_FOCUS_ZOOM, 0.1);
-      const zoom = Math.exp(lerp(Math.log(from.zoom), Math.log(to.zoom), k));
-      const cx = lerp(fromCenter.x, (width / 2 - to.x) / to.zoom, k);
-      const cy = lerp(fromCenter.y, (height / 2 - to.y) / to.zoom, k);
-      void setViewport({ x: width / 2 - cx * zoom, y: height / 2 - cy * zoom, zoom });
-      if (k < 1) camera.current.raf = requestAnimationFrame(tick);
-    };
-    camera.current.raf = requestAnimationFrame(tick);
-  }, [ids, layout, rotation, getViewport, setViewport]);
+        return p ? rotatePoint(p.x, p.y, rotation) : undefined;
+      };
+      // Le cadre se choisit une fois, d'après les positions finales des particules.
+      const framed = tree && layout ? frameIds(tree, layout, selectedId, end, width, height) : [];
+      const duration = prefersReducedMotion() ? 0 : (options.duration ?? ANIMATION_MS + 250);
+      const from = getViewport();
+      const fromCenter = { x: (width / 2 - from.x) / from.zoom, y: (height / 2 - from.y) / from.zoom };
+      const t0 = performance.now();
 
-  // On ne recadre que si le cadre change vraiment (sélection, branches, rotation) :
+      const tick = (now: number) => {
+        const k = duration ? easeOut(Math.min(1, (now - t0) / duration)) : 1;
+        // Suit les particules en mouvement, puis converge vers leurs positions finales.
+        const points = framed.flatMap((id) => {
+          const target = end(id);
+          if (!target) return [];
+          const current = (id !== CORE_ID && framesRef.current.get(id)) || target;
+          return [{ x: lerp(current.x, target.x, k), y: lerp(current.y, target.y, k) }];
+        });
+        const to = viewportFor(rectAround(points), width, height);
+        const zoom = Math.exp(lerp(Math.log(from.zoom), Math.log(to.zoom), k));
+        const cx = lerp(fromCenter.x, (width / 2 - to.x) / to.zoom, k);
+        const cy = lerp(fromCenter.y, (height / 2 - to.y) / to.zoom, k);
+        void setViewport({ x: width / 2 - cx * zoom, y: height / 2 - cy * zoom, zoom });
+        if (k < 1) camera.current.raf = requestAnimationFrame(tick);
+      };
+      camera.current.raf = requestAnimationFrame(tick);
+    },
+    [tree, layout, selectedId, rotation, getViewport, setViewport],
+  );
+
+  // On ne recadre que si le cadre change vraiment (sélection, branches, rotation, projets) :
   // renommer ou recolorer une particule ne déplace pas la caméra.
   const focusKey = useMemo(() => {
     const placed = ids.map((id) => {
@@ -236,6 +249,35 @@ function SpaceCanvas() {
     const state = camera.current;
     return () => cancelAnimationFrame(state.raf);
   }, []);
+
+  // La place de l'espace change (panneau ouvert, fermé ou redimensionné, fenêtre) : la vue se recadre
+  // pour en profiter ; une vue déplacée à la main garde seulement le même point au centre.
+  useEffect(() => {
+    const el = container.current;
+    if (!el) return;
+    let last = { width: el.clientWidth, height: el.clientHeight };
+    const observer = new ResizeObserver(() => {
+      const size = { width: el.clientWidth, height: el.clientHeight };
+      if (!size.width || !size.height || (size.width === last.width && size.height === last.height)) return;
+      const before = last;
+      last = size;
+      if (camera.current.first) return;
+      if (camera.current.manual && before.width && before.height) {
+        const view = getViewport();
+        const cx = (before.width / 2 - view.x) / view.zoom;
+        const cy = (before.height / 2 - view.y) / view.zoom;
+        void setViewport({
+          x: size.width / 2 - cx * view.zoom,
+          y: size.height / 2 - cy * view.zoom,
+          zoom: view.zoom,
+        });
+        return;
+      }
+      focusRef.current({ duration: RESIZE_MS });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [getViewport, setViewport]);
 
   const isEmpty = status === 'ready' && (data?.projects.length ?? 0) === 0;
   // Une conversation ouverte recouvre l'espace : on ne le peint plus (ni débordement, ni travail inutile).
@@ -267,7 +309,9 @@ function SpaceCanvas() {
         onlyRenderVisibleElements
         onMoveStart={(event) => {
           // L'utilisateur reprend la main (glisser, molette) : la caméra cesse de suivre.
-          if (event) cancelAnimationFrame(camera.current.raf);
+          if (!event) return;
+          cancelAnimationFrame(camera.current.raf);
+          camera.current.manual = true;
         }}
       >
         <Background variant={BackgroundVariant.Dots} gap={28} size={1.2} color="var(--dot)" />
@@ -275,7 +319,15 @@ function SpaceCanvas() {
 
       <Breadcrumbs />
       {isEmpty ? <EmptySpace /> : <Legend />}
-      {!isEmpty && <Toolbar onRecenter={focus} />}
+      {!isEmpty && (
+        <Toolbar
+          onRecenter={() => focus()}
+          onManual={() => {
+            cancelAnimationFrame(camera.current.raf);
+            camera.current.manual = true;
+          }}
+        />
+      )}
       {!isEmpty && selectedId === CORE_ID && expanded.size === 0 && (
         <p className={styles.hint}>
           Cliquez sur une particule pour la déployer · Glissez pour vous déplacer · Molette pour zoomer
@@ -338,7 +390,14 @@ function Breadcrumbs() {
   );
 }
 
-function Toolbar({ onRecenter }: { onRecenter: () => void }) {
+function Toolbar({
+  onRecenter,
+  onManual,
+}: {
+  onRecenter: () => void;
+  /** Zoom choisi à la main : la vue n'est plus recadrée d'office quand la place change. */
+  onManual: () => void;
+}) {
   const { zoomIn, zoomOut } = useReactFlow();
   const { zoom } = useViewport();
   const foldAll = useSpace((s) => s.foldAll);
@@ -347,7 +406,10 @@ function Toolbar({ onRecenter }: { onRecenter: () => void }) {
       <button
         type="button"
         className={styles.tool}
-        onClick={() => void zoomOut({ duration: 250 })}
+        onClick={() => {
+          onManual();
+          void zoomOut({ duration: 250 });
+        }}
         aria-label="Dézoomer"
       >
         <Icon name="zoomOut" />
@@ -356,7 +418,10 @@ function Toolbar({ onRecenter }: { onRecenter: () => void }) {
       <button
         type="button"
         className={styles.tool}
-        onClick={() => void zoomIn({ duration: 250 })}
+        onClick={() => {
+          onManual();
+          void zoomIn({ duration: 250 });
+        }}
         aria-label="Zoomer"
       >
         <Icon name="zoomIn" />

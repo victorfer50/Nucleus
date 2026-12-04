@@ -109,6 +109,13 @@ Le splash est une fenêtre native sans page web : ses images sont calculées par
 lui permet de s’afficher avant que Windows ait démarré le processus de l’interface. Il attend seulement le
 processus GPU de Chromium, qui dessine toutes les fenêtres : affiché plus tôt, il resterait blanc.
 
+## Espace Nucléus
+
+Les projets tournent autour du noyau ; cliquer sur un projet ou un agent déplie sa branche. La vue garde
+l’ensemble des projets à l’écran, le projet choisi écarté de l’orbite et mis en avant, et se recadre seule
+quand un panneau s’ouvre ou se ferme pour profiter de la place. Après un déplacement ou un zoom à la main, la
+vue reste où vous l’avez mise ; le bouton « Recentrer » la ramène.
+
 ## Dossiers de conversations
 
 Le panneau des conversations range les conversations dans des dossiers et sous-dossiers, propres à chaque
