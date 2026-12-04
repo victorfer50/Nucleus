@@ -1,10 +1,14 @@
 // Dossiers du panneau des conversations : volets repliables, lignes de dossier, création, menus
 // « Déplacer vers… » et glisser-déposer (conversations et dossiers), comme dans Claude Desktop.
+// Chaque dossier appartient à un projet : le panneau ne montre que ceux de la portée, et une conversation
+// ou un dossier ne se range que dans un dossier du même projet.
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { LIMITS } from '../../../../shared/catalog';
-import type { Folder } from '../../../../shared/types';
+import type { ConversationScope, Folder, Project, SpaceData } from '../../../../shared/types';
+import { swatch } from '../../lib/colors';
 import { useConversations } from '../../stores/conversations';
 import { useDialogs } from '../../stores/dialogs';
+import { useTheme } from '../../stores/theme';
 import { Icon } from '../../ui/Icon';
 import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
 import styles from './ConversationPanel.module.css';
@@ -30,6 +34,24 @@ export function flattenFolders(folders: Folder[]): { folder: Folder; depth: numb
   };
   visit(null, 0);
   return out;
+}
+
+/**
+ * Dossiers montrés dans la portée : ceux du projet choisi (ou du projet de l'agent choisi) ;
+ * dans « Tous les projets », ceux de tous les projets actifs.
+ */
+export function visibleFolders(
+  folders: Folder[],
+  scope: ConversationScope,
+  data: SpaceData | null,
+): Folder[] {
+  if (scope.kind === 'all') {
+    const active = new Set(data?.projects.filter((p) => p.status === 'active').map((p) => p.id));
+    return folders.filter((f) => active.has(f.projectId));
+  }
+  const projectId =
+    scope.kind === 'project' ? scope.id : data?.agents.find((a) => a.id === scope.id)?.projectId;
+  return folders.filter((f) => f.projectId === projectId);
 }
 
 /** Le dossier et tous ses sous-dossiers. */
@@ -58,6 +80,8 @@ export interface Dragged {
   id: string;
   /** Dossier d'origine (conversation) ou dossier parent (dossier) ; null = à la racine / non classée. */
   from: string | null;
+  /** Projet de l'élément : il ne se dépose que dans un dossier de ce projet. */
+  projectId: string;
 }
 
 let dragged: Dragged | null = null;
@@ -159,15 +183,21 @@ export function FolderRow({
   folder,
   depth,
   count,
+  project,
   onCreateSub,
 }: {
   folder: Folder;
   depth: number;
   /** Conversations du dossier et de ses sous-dossiers, dans la portée choisie. */
   count: number;
+  /** Projet du dossier, montré par une pastille (vue « Tous les projets ») ; sinon rien. */
+  project?: Project;
   onCreateSub: (parentId: string) => void;
 }) {
-  const folders = useConversations((s) => s.folders);
+  const theme = useTheme((s) => s.theme);
+  const all = useConversations((s) => s.folders);
+  // Un dossier ne se range que dans un dossier de son projet.
+  const folders = all.filter((f) => f.projectId === folder.projectId);
   const { toggleFolder, renameFolder, moveFolder, moveConversation } = useConversations.getState();
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [view, setView] = useState<'main' | 'move'>('main');
@@ -178,9 +208,10 @@ export function FolderRow({
   }, []);
   const drop = useDropTarget(
     (item) =>
-      item.kind === 'conversation'
+      item.projectId === folder.projectId &&
+      (item.kind === 'conversation'
         ? item.from !== folder.id
-        : item.from !== folder.id && !folderBranch(folders, item.id).has(folder.id),
+        : item.from !== folder.id && !folderBranch(folders, item.id).has(folder.id)),
     (item) =>
       void (item.kind === 'conversation'
         ? moveConversation(item.id, folder.id)
@@ -212,7 +243,13 @@ export function FolderRow({
       className={`${styles.folder} ${menu ? styles.menuOpen : ''} ${drop.over ? styles.dropOver : ''}`}
       style={indent(depth)}
       draggable
-      onDragStart={(e) => startDrag(e, { kind: 'folder', id: folder.id, from: folder.parentId }, folder.name)}
+      onDragStart={(e) =>
+        startDrag(
+          e,
+          { kind: 'folder', id: folder.id, from: folder.parentId, projectId: folder.projectId },
+          folder.name,
+        )
+      }
       onDragEnd={endDrag}
       data-testid="folder"
       {...drop.handlers}
@@ -230,6 +267,15 @@ export function FolderRow({
           className={folder.collapsed ? undefined : styles.chevronOpen}
         />
         <Icon name="folder" size={16} />
+        {project && (
+          <span
+            className={styles.folderDot}
+            style={{ '--c': swatch(project.color, theme).fill } as CSSProperties}
+            role="img"
+            aria-label={project.name}
+            title={project.name}
+          />
+        )}
         <span className={styles.folderName}>{folder.name}</span>
         {count > 0 && <span className={styles.folderCount}>{count}</span>}
       </button>
@@ -319,16 +365,21 @@ export function FolderRow({
   );
 }
 
-/** Éléments « Déplacer vers… » du menu d'une conversation. */
+/** Éléments « Déplacer vers… » du menu d'une conversation : les dossiers de son projet seulement. */
 export function ConversationMoveItems({
   folderId,
+  projectId,
   onMove,
 }: {
   folderId: string | null;
+  projectId: string;
   onMove: (folderId: string | null) => void;
 }) {
   const folders = useConversations((s) => s.folders);
-  const list = flattenFolders(folders).filter(({ folder }) => folder.id !== folderId);
+  const all = useConversations((s) => s.scope.kind === 'all');
+  const list = flattenFolders(folders.filter((f) => f.projectId === projectId)).filter(
+    ({ folder }) => folder.id !== folderId,
+  );
   return (
     <>
       {folderId && (
@@ -344,7 +395,11 @@ export function ConversationMoveItems({
         </MenuItem>
       ))}
       {list.length === 0 && !folderId && (
-        <p className={styles.menuNote}>Aucun dossier : créez-en un avec le bouton « Nouveau dossier ».</p>
+        <p className={styles.menuNote}>
+          {all
+            ? 'Aucun dossier dans ce projet : sélectionnez-le pour en créer un.'
+            : 'Aucun dossier dans ce projet : créez-en un avec le bouton « Nouveau dossier ».'}
+        </p>
       )}
     </>
   );
@@ -380,10 +435,13 @@ async function askRemoveFolder(folder: Folder): Promise<void> {
 
 export function NewFolderRow({
   parentId,
+  projectId,
   depth,
   onDone,
 }: {
   parentId: string | null;
+  /** Projet du nouveau dossier (un sous-dossier prend celui de son parent). */
+  projectId: string | null;
   depth: number;
   onDone: () => void;
 }) {
@@ -396,7 +454,7 @@ export function NewFolderRow({
         placeholder={parentId ? 'Nom du sous-dossier' : 'Nom du dossier'}
         onDone={(name) => {
           onDone();
-          if (name) void createFolder(name, parentId);
+          if (name) void createFolder(name, parentId, projectId);
         }}
       />
     </div>

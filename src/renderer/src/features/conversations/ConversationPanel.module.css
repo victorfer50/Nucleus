@@ -433,6 +433,15 @@
   top: 4px;
 }
 
+/* Pastille du projet d'un dossier, dans la vue « Tous les projets ». */
+.folderDot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--c);
+}
+
 .folderName {
   flex: 1;
   min-width: 0;

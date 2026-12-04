@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Agent, Project, SpaceData } from '../../src/shared/types';
 import {
+  FOCUS_SHIFT,
   computeFanLayout,
   fanSlots,
   footprint,
@@ -168,6 +169,36 @@ describe('disposition en éventail', () => {
     expect(Math.hypot(p1.x, p1.y)).toBeCloseTo(layout.orbitRadius);
     expect(p3).toMatchObject({ x: 0, y: 0, visible: false });
     expect([...layout.projectAngles.keys()]).toEqual(['p1', 'p2']);
+  });
+
+  it('écarte du noyau le projet déplié, puis le remet sur l’orbite', () => {
+    const tree = buildTree(sample());
+    const open = computeFanLayout(tree, expandedAfterSelect(tree, new Set(), 'p1', false));
+    const p1 = open.placements.get('p1')!;
+    const p2 = open.placements.get('p2')!;
+    expect(Math.hypot(p1.x, p1.y)).toBeCloseTo(open.orbitRadius + FOCUS_SHIFT);
+    expect(Math.hypot(p2.x, p2.y)).toBeCloseTo(open.orbitRadius);
+    // Ses agents suivent : la même distance au projet qu'avant l'écart.
+    const a1 = open.placements.get('a1')!;
+    expect(Math.hypot(a1.x - p1.x, a1.y - p1.y)).toBeCloseTo(190);
+    const closed = computeFanLayout(tree, new Set());
+    const back = closed.placements.get('p1')!;
+    expect(Math.hypot(back.x, back.y)).toBeCloseTo(closed.orbitRadius);
+  });
+
+  it('les agents du projet ouvert ne frôlent plus les projets voisins (cinq projets, huit agents)', () => {
+    const data: SpaceData = {
+      projects: ['p1', 'p2', 'p3', 'p4', 'p5'].map((id, i) => project(id, i)),
+      agents: NAMES.slice(0, 8).map((name, i) => ({ ...agent(`a${i}`, 'p1', null, i), name })),
+      agentTypes: [],
+    };
+    const tree = buildTree(data);
+    const layout = computeFanLayout(tree, new Set(['p1']));
+    const agents = childrenOf(tree, 'p1').map((id) => layout.placements.get(id)!);
+    const neighbours = ['p2', 'p5'].map((id) => layout.placements.get(id)!);
+    // Une étiquette d'agent (170 px au plus) et celle d'un projet tiennent côte à côte.
+    for (const a of agents)
+      for (const n of neighbours) expect(Math.hypot(a.x - n.x, a.y - n.y)).toBeGreaterThan(200);
   });
 
   it('cache les enfants d’une branche repliée sur leur parent', () => {

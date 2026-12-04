@@ -49,7 +49,7 @@ interface ConversationsState {
   results: ConversationSearchResult | null;
   stats: ConversationStats;
   loading: boolean;
-  /** Dossiers (communs à tous les projets), par ordre alphabétique. */
+  /** Dossiers de tous les projets, par ordre alphabétique (le panneau ne montre que ceux de la portée). */
   folders: Folder[];
   /** Conversations rangées dans un dossier, dans la portée choisie (vue active). */
   filed: Conversation[];
@@ -104,7 +104,8 @@ interface ConversationsState {
 
   rename: (id: string, title: string) => Promise<void>;
   toggleSection: (section: 'pinned' | 'recent') => void;
-  createFolder: (name: string, parentId: string | null) => Promise<Folder | null>;
+  /** Crée un dossier dans un projet ; un sous-dossier prend le projet de son parent. */
+  createFolder: (name: string, parentId: string | null, projectId: string | null) => Promise<Folder | null>;
   renameFolder: (id: string, name: string) => Promise<void>;
   /** Range un dossier dans un autre (null : à la racine). */
   moveFolder: (id: string, parentId: string | null) => Promise<void>;
@@ -497,8 +498,8 @@ export const useConversations = create<ConversationsState>()((set, get) => {
         .catch(() => undefined);
     },
 
-    createFolder: async (name, parentId) => {
-      const folder = await attempt(() => api().folders.create(name, parentId));
+    createFolder: async (name, parentId, projectId) => {
+      const folder = await attempt(() => api().folders.create(name, parentId, projectId));
       if (!folder) return null;
       // Le dossier parent s'ouvre pour montrer le nouveau sous-dossier.
       if (parentId && get().folders.find((f) => f.id === parentId)?.collapsed) {

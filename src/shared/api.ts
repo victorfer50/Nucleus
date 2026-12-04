@@ -145,7 +145,10 @@ export interface IpcContract {
   'conversations:set-folder': { args: [id: string, folderId: string | null]; result: Conversation };
   'conversations:export-markdown': { args: [id: string]; result: string | null };
   'folders:list': { args: []; result: Folder[] };
-  'folders:create': { args: [name: string, parentId: string | null]; result: Folder };
+  'folders:create': {
+    args: [name: string, parentId: string | null, projectId: string | null];
+    result: Folder;
+  };
   'folders:rename': { args: [id: string, name: string]; result: Folder };
   'folders:move': { args: [id: string, parentId: string | null]; result: Folder };
   'folders:set-collapsed': { args: [id: string, collapsed: boolean]; result: Folder };
@@ -349,11 +352,12 @@ export interface NucleusApi {
     exportMarkdown(id: string): Promise<string | null>;
   };
   folders: {
-    /** Tous les dossiers (communs à tous les projets), par ordre alphabétique. */
+    /** Dossiers de tous les projets, par ordre alphabétique. */
     list(): Promise<Folder[]>;
-    create(name: string, parentId: string | null): Promise<Folder>;
+    /** Crée un dossier dans un projet ; un sous-dossier prend le projet de son parent (`projectId` peut être null). */
+    create(name: string, parentId: string | null, projectId: string | null): Promise<Folder>;
     rename(id: string, name: string): Promise<Folder>;
-    /** Range un dossier dans un autre (null : à la racine). */
+    /** Range un dossier dans un autre du même projet (null : à la racine). */
     move(id: string, parentId: string | null): Promise<Folder>;
     setCollapsed(id: string, collapsed: boolean): Promise<Folder>;
     removalImpact(id: string): Promise<FolderRemovalImpact>;

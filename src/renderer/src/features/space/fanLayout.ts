@@ -5,6 +5,7 @@
 //   s'ouvre vers la droite de l'écran (rotation de l'orbite), donc des frères au-dessus l'un de l'autre peuvent
 //   être proches, alors que des frères côte à côte doivent laisser la largeur de leurs étiquettes.
 // - Quand les enfants sont trop nombreux pour un arc, ils se répartissent sur plusieurs anneaux.
+// - Un projet déplié s'écarte du noyau (FOCUS_SHIFT) : ses agents ne frôlent plus les projets voisins.
 // - Un nœud masqué est placé sur son ancêtre visible le plus proche (point de départ des animations).
 import { CORE_ID, childrenOf, isVisibleProject, type TreeIndex } from './tree';
 
@@ -58,6 +59,12 @@ const LEVELS: LevelConfig[] = [
   { distance: 185, step: 34, maxSpan: 176, gap: 80, ringGap: 92 }, // agent → sous-agents
   { distance: 175, step: 34, maxSpan: 168, gap: 72, ringGap: 84 }, // niveaux suivants
 ];
+
+/**
+ * Distance ajoutée entre le noyau et un projet déplié : amené à droite par la rotation de l'orbite, il s'éloigne
+ * des projets voisins, et son éventail d'agents (qui s'ouvre jusqu'en arrière, vers le noyau) avec lui.
+ */
+export const FOCUS_SHIFT = 150;
 
 /** Un anneau unique tant que le rayon nécessaire reste raisonnable. */
 const MAX_SINGLE_RING_FACTOR = 1.7;
@@ -241,10 +248,11 @@ export function computeFanLayout(tree: TreeIndex, expanded: ReadonlySet<string>)
   active.forEach((id, i) => {
     const deg = offset + (i * 360) / active.length;
     const a = toRad(deg);
+    const radius = orbitRadius + (expanded.has(id) ? FOCUS_SHIFT : 0);
     projectAngles.set(id, deg);
     placements.set(id, {
-      x: orbitRadius * Math.cos(a),
-      y: orbitRadius * Math.sin(a),
+      x: radius * Math.cos(a),
+      y: radius * Math.sin(a),
       visible: true,
       depth: 1,
       out: a,

@@ -141,7 +141,7 @@ const api: NucleusApi = {
   },
   folders: {
     list: () => invoke('folders:list'),
-    create: (name, parentId) => invoke('folders:create', name, parentId),
+    create: (name, parentId, projectId) => invoke('folders:create', name, parentId, projectId),
     rename: (id, name) => invoke('folders:rename', id, name),
     move: (id, parentId) => invoke('folders:move', id, parentId),
     setCollapsed: (id, collapsed) => invoke('folders:set-collapsed', id, collapsed),

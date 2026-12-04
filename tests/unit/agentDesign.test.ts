@@ -161,7 +161,7 @@ describe('migration du journal (schéma 8)', () => {
     const kept = insertUsageEvent(old, event('reply'));
     expect(() => insertUsageEvent(old, event('agents'))).toThrow();
 
-    expect(await migrate(old)).toEqual([8, 9]);
+    expect(await migrate(old)).toEqual([8, 9, 10]);
     const rows = old.prepare('SELECT * FROM usage_events').all() as Record<string, unknown>[];
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({

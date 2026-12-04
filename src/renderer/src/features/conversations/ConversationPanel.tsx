@@ -23,17 +23,26 @@ import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
 import { VirtualList } from '../../ui/VirtualList';
 import { CORE_ID, buildTree, descendantsOf } from '../space/tree';
 import styles from './ConversationPanel.module.css';
-import { ConversationMoveItems, FolderRow, NewFolderRow, SectionHeader, endDrag, startDrag } from './folders';
+import {
+  ConversationMoveItems,
+  FolderRow,
+  NewFolderRow,
+  SectionHeader,
+  endDrag,
+  startDrag,
+  visibleFolders,
+} from './folders';
 import { SEARCH_INPUT_ID } from './search';
 
 type Row =
   | { kind: 'header'; key: string; label: string; section?: 'pinned' | 'recent'; collapsed?: boolean }
-  | { kind: 'folder'; key: string; folder: Folder; depth: number; count: number }
-  | { kind: 'new-folder'; key: string; parentId: string | null; depth: number }
+  | { kind: 'folder'; key: string; folder: Folder; depth: number; count: number; showProject: boolean }
+  | { kind: 'new-folder'; key: string; parentId: string | null; projectId: string | null; depth: number }
   | { kind: 'conversation'; key: string; conversation: Conversation; excerpt: string | null; depth: number }
   | { kind: 'more'; key: string; label: string; onClick: () => void }
   | { kind: 'note'; key: string; text: string }
-  | { kind: 'hint'; key: string; text: string; depth: number };
+  /** `lines` : lignes de texte prévues dans la largeur du panneau (1 par défaut). */
+  | { kind: 'hint'; key: string; text: string; depth: number; lines?: number };
 
 /** Dossier en cours de création (null : à la racine). */
 type Creating = { parentId: string | null } | null;
@@ -49,7 +58,15 @@ const HEIGHTS: Record<Row['kind'], number> = {
 };
 /** Hauteur d'une ligne ; en densité compacte, une conversation tient sur une ligne. */
 const heightOf = (compact: boolean) => (row: Row) =>
-  row.kind === 'conversation' ? (row.excerpt ? 78 : compact ? 40 : 56) : HEIGHTS[row.kind];
+  row.kind === 'conversation'
+    ? row.excerpt
+      ? 78
+      : compact
+        ? 40
+        : 56
+    : row.kind === 'hint'
+      ? HEIGHTS.hint + ((row.lines ?? 1) - 1) * 17
+      : HEIGHTS[row.kind];
 const keyOf = (row: Row) => row.key;
 
 /**
@@ -82,12 +99,25 @@ export function ConversationPanel() {
       ? { projectId: node.id, agentId: null, name: node.project.name }
       : { projectId: node.agent.projectId, agentId: node.id, name: node.agent.name };
 
-  const [creating, setCreating] = useState<Creating>(null);
+  // Le dossier en cours de création appartient à la portée où il a été demandé :
+  // changer de portée l'abandonne (il serait sinon créé dans un autre projet).
+  const scopeKey = conv.scope.kind === 'all' ? 'all' : conv.scope.id;
+  const [pending, setPending] = useState<{ scope: string; creating: Creating }>({
+    scope: scopeKey,
+    creating: null,
+  });
+  const creating = pending.scope === scopeKey ? pending.creating : null;
+  const setCreating = (next: Creating) => setPending({ scope: scopeKey, creating: next });
   const recentCount = useSettings((s) => s.conversations.recentCount);
   const compact = useSettings((s) => s.appearance.density === 'compact');
+  // Dossiers du projet choisi (ou du projet de l'agent choisi) ; tous ceux des projets actifs sinon.
+  const folders = useMemo(
+    () => visibleFolders(conv.folders, conv.scope, data),
+    [conv.folders, conv.scope, data],
+  );
   const rows = useMemo(
-    () => buildRows(conv, scope.name, creating, recentCount),
-    [conv, scope.name, creating, recentCount],
+    () => buildRows(conv, folders, target?.projectId ?? null, scope.name, creating, recentCount),
+    [conv, folders, target?.projectId, scope.name, creating, recentCount],
   );
   const rowHeight = useMemo(() => heightOf(compact), [compact]);
   const canCreateFolder = conv.view === 'active' && !conv.query.trim();
@@ -114,10 +144,14 @@ export function ConversationPanel() {
           className={styles.iconButton}
           aria-label="Nouveau dossier"
           title={
-            canCreateFolder ? 'Nouveau dossier' : 'Les dossiers se gèrent dans les conversations actives'
+            !canCreateFolder
+              ? 'Les dossiers se gèrent dans les conversations actives'
+              : target
+                ? `Nouveau dossier dans « ${data?.projects.find((p) => p.id === target.projectId)?.name ?? target.name} »`
+                : 'Sélectionnez un projet pour créer un dossier'
           }
           disabled={!canCreateFolder}
-          onClick={() => setCreating({ parentId: null })}
+          onClick={() => setCreating(creating?.parentId === null ? null : { parentId: null })}
         >
           <Icon name="folderPlus" size={18} />
         </button>
@@ -197,6 +231,9 @@ export function ConversationPanel() {
 
 function buildRows(
   conv: ReturnType<typeof useConversations.getState>,
+  folders: Folder[],
+  /** Projet où créer un dossier à la racine (null : « Tous les projets », aucun). */
+  folderProject: string | null,
   scopeName: string,
   creating: Creating,
   recentCount: number,
@@ -238,9 +275,11 @@ function buildRows(
     if (!collapsed) for (const c of conv.pinned) rows.push(item(c));
   }
 
-  if (active) addFolders(rows, conv.folders, conv.filed, creating, item);
+  if (active) {
+    addFolders(rows, folders, conv.filed, creating, folderProject, conv.scope.kind === 'all', item);
+  }
 
-  const showRecent = conv.recent.length > 0 || (active && conv.folders.length > 0);
+  const showRecent = conv.recent.length > 0 || (active && folders.length > 0);
   const collapsed = active && conv.sidebar.recentCollapsed;
   if (showRecent) {
     const label = !active ? 'Archivées' : conv.showAll ? 'Toutes' : 'Récentes';
@@ -291,6 +330,8 @@ function addFolders(
   folders: Folder[],
   filed: Conversation[],
   creating: Creating,
+  folderProject: string | null,
+  showProject: boolean,
   item: (c: Conversation, excerpt: string | null, depth: number) => Row,
 ): void {
   const children = new Map<string | null, Folder[]>();
@@ -319,11 +360,12 @@ function addFolders(
     kind: 'new-folder',
     key: `new-${parentId ?? 'root'}`,
     parentId,
+    projectId: parentId ? null : folderProject,
     depth,
   });
 
   const visit = (folder: Folder, depth: number) => {
-    rows.push({ kind: 'folder', key: `f-${folder.id}`, folder, depth, count: total(folder.id) });
+    rows.push({ kind: 'folder', key: `f-${folder.id}`, folder, depth, count: total(folder.id), showProject });
     if (folder.collapsed) return;
     const subfolders = children.get(folder.id) ?? [];
     const conversations = inFolder.get(folder.id) ?? [];
@@ -339,7 +381,20 @@ function addFolders(
       });
     }
   };
-  if (creating?.parentId === null) rows.push(newRow(null, 0));
+  if (creating?.parentId === null) {
+    // Dans « Tous les projets », un dossier n'a pas de projet où naître : on invite à en choisir un.
+    rows.push(
+      folderProject
+        ? newRow(null, 0)
+        : {
+            kind: 'hint',
+            key: 'new-hint',
+            text: 'Sélectionnez un projet pour créer un dossier.',
+            depth: 0,
+            lines: 2,
+          },
+    );
+  }
   for (const root of children.get(null) ?? []) visit(root, 0);
 }
 
@@ -359,10 +414,23 @@ function RowView({
       return <SectionHeader label={row.label} section={row.section} collapsed={row.collapsed} />;
     case 'folder':
       return (
-        <FolderRow folder={row.folder} depth={row.depth} count={row.count} onCreateSub={onCreateFolder} />
+        <FolderRow
+          folder={row.folder}
+          depth={row.depth}
+          count={row.count}
+          project={row.showProject ? data.projects.find((p) => p.id === row.folder.projectId) : undefined}
+          onCreateSub={onCreateFolder}
+        />
       );
     case 'new-folder':
-      return <NewFolderRow parentId={row.parentId} depth={row.depth} onDone={onCreated} />;
+      return (
+        <NewFolderRow
+          parentId={row.parentId}
+          projectId={row.projectId}
+          depth={row.depth}
+          onDone={onCreated}
+        />
+      );
     case 'hint':
       return (
         <p className={`${styles.hint} ${styles.indented}`} style={{ '--depth': row.depth } as CSSProperties}>
@@ -447,7 +515,9 @@ function ConversationItem({
       style={{ '--depth': depth } as CSSProperties}
       data-testid="conversation-item"
       draggable={c.status === 'active'}
-      onDragStart={(e) => startDrag(e, { kind: 'conversation', id: c.id, from: c.folderId }, c.title)}
+      onDragStart={(e) =>
+        startDrag(e, { kind: 'conversation', id: c.id, from: c.folderId, projectId: c.projectId }, c.title)
+      }
       onDragEnd={endDrag}
     >
       <button
@@ -495,6 +565,7 @@ function ConversationItem({
           <MenuSeparator />
           <ConversationMoveItems
             folderId={c.folderId}
+            projectId={c.projectId}
             onMove={(folderId) => {
               closeMenu();
               void moveConversation(c.id, folderId);

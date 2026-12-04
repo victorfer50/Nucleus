@@ -579,8 +579,10 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
 
   // Dossiers de conversations.
   handle('folders:list', z.tuple([]), () => listFolders(db));
-  handle('folders:create', z.tuple([folderNameSchema, idSchema.nullable()]), (name, parentId) =>
-    createFolder(db, name, parentId),
+  handle(
+    'folders:create',
+    z.tuple([folderNameSchema, idSchema.nullable(), idSchema.nullable()]),
+    (name, parentId, projectId) => createFolder(db, name, parentId, projectId),
   );
   handle('folders:rename', z.tuple([idSchema, folderNameSchema]), (id, name) => renameFolder(db, id, name));
   handle('folders:move', z.tuple([idSchema, idSchema.nullable()]), (id, parentId) =>

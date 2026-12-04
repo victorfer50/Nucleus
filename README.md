@@ -109,6 +109,14 @@ Le splash est une fenêtre native sans page web : ses images sont calculées par
 lui permet de s’afficher avant que Windows ait démarré le processus de l’interface. Il attend seulement le
 processus GPU de Chromium, qui dessine toutes les fenêtres : affiché plus tôt, il resterait blanc.
 
+## Dossiers de conversations
+
+Le panneau des conversations range les conversations dans des dossiers et sous-dossiers, propres à chaque
+projet : un projet (ou l’un de ses agents) sélectionné ne montre que ses dossiers ; « Tous les projets » les
+montre tous, chacun avec la pastille de couleur de son projet. Une conversation ne se range que dans un dossier
+de son projet, par glisser-déposer ou par « Déplacer vers… ». Pour créer un dossier, sélectionnez d’abord son
+projet.
+
 ## Dossiers des projets
 
 Chaque nouveau projet peut avoir son propre dossier sur le disque, pour y ranger son code ou un dépôt Git. Il

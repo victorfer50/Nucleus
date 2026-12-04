@@ -1,4 +1,4 @@
-// Dossiers de conversations (migration 004) : un arbre, commun à tous les projets.
+// Dossiers de conversations (migrations 004 et 010) : un arbre par projet.
 import type { Folder } from '../../../shared/types';
 import { nowIso, uuidv7 } from '../../ids';
 import type { Db } from '../connection';
@@ -6,6 +6,7 @@ import type { Db } from '../connection';
 interface FolderRow {
   id: string;
   name: string;
+  project_id: string;
   parent_id: string | null;
   collapsed: number;
   created_at: string;
@@ -14,6 +15,7 @@ interface FolderRow {
 const toFolder = (r: FolderRow): Folder => ({
   id: r.id,
   name: r.name,
+  projectId: r.project_id,
   parentId: r.parent_id,
   collapsed: r.collapsed === 1,
   createdAt: r.created_at,
@@ -31,11 +33,12 @@ export function findFolder(db: Db, id: string): Folder | undefined {
   return row && toFolder(row);
 }
 
-export function insertFolder(db: Db, name: string, parentId: string | null): string {
+export function insertFolder(db: Db, name: string, parentId: string | null, projectId: string): string {
   const id = uuidv7();
-  db.prepare('INSERT INTO folders (id, name, parent_id, created_at) VALUES (?, ?, ?, ?)').run(
+  db.prepare('INSERT INTO folders (id, name, project_id, parent_id, created_at) VALUES (?, ?, ?, ?, ?)').run(
     id,
     name,
+    projectId,
     parentId,
     nowIso(),
   );

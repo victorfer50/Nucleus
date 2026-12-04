@@ -206,7 +206,7 @@ describe('projets et dossiers dans la base', () => {
     const old = openDatabase(':memory:');
     await migrate(old, { migrations: MIGRATIONS.slice(0, 8) });
     insertProject(old, 'p1', 'Ancien');
-    expect(await migrate(old)).toEqual([9]);
+    expect(await migrate(old)).toEqual([9, 10]);
     expect(getProject(old, 'p1').folderPath).toBeNull();
     old.close();
   });

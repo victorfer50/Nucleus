@@ -454,10 +454,12 @@ export interface ConversationSearchResult {
   truncated: boolean;
 }
 
-/** Dossier de conversations (commun à tous les projets, imbricable sans limite). */
+/** Dossier de conversations d'un projet (imbricable sans limite ; ses sous-dossiers sont du même projet). */
 export interface Folder {
   id: string;
   name: string;
+  /** Projet du dossier : il n'apparaît que dans ce projet (et dans la vue « Tous les projets »). */
+  projectId: string;
   parentId: string | null;
   collapsed: boolean;
   createdAt: string;

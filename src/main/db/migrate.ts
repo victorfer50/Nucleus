@@ -8,11 +8,15 @@ import usage006 from './migrations/006_usage.sql?raw';
 import integrations007 from './migrations/007_integrations.sql?raw';
 import agentDesign008 from './migrations/008_agent_design.sql?raw';
 import projectFolders009 from './migrations/009_project_folders.sql?raw';
+import folderProjects010 from './migrations/010_folder_projects.sql?raw';
+import { folderProjects010 as assignFolderProjects } from './migrations/folderProjects';
 
 export interface Migration {
   version: number;
   name: string;
   sql: string;
+  /** Reprise des données qui ne s'écrit pas en SQL, dans la même transaction, après `sql`. */
+  up?: (db: Db) => void;
 }
 
 /** Migrations dans l'ordre. Une migration publiée ne se modifie plus : on en ajoute une nouvelle. */
@@ -26,6 +30,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 7, name: 'integrations', sql: integrations007 },
   { version: 8, name: 'agent-design', sql: agentDesign008 },
   { version: 9, name: 'project-folders', sql: projectFolders009 },
+  { version: 10, name: 'folder-projects', sql: folderProjects010, up: assignFolderProjects },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
@@ -65,6 +70,7 @@ export async function migrate(db: Db, options: MigrateOptions = {}): Promise<num
   for (const migration of pending) {
     db.transaction(() => {
       db.exec(migration.sql);
+      migration.up?.(db);
       db.pragma(`user_version = ${migration.version}`);
     })();
   }
