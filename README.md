@@ -186,3 +186,7 @@ tests/
 ├── unit/       Vitest : schéma, règles métier (cycles, cascades, conversations conservées), validation, réglages, sécurité, sauvegardes, disposition
 └── e2e/        Playwright : lancement réel de l’application Electron
 ```
+
+## Contribuer
+
+Branches, format des commits et numéros de version : [CONTRIBUTING.md](CONTRIBUTING.md).
