@@ -90,7 +90,7 @@ export function removeAgentType(db: Db, id: string): void {
 }
 
 /**
- * Recrée les types d'origine absents parmi `ids` (l'exemple de la maquette et le jeu de charge s'en servent).
+ * Recrée les types d'origine absents parmi `ids` (l'exemple et le jeu de charge s'en servent).
  * Un type d'origine renommé ou modifié reste tel quel.
  */
 export function ensureDefaultAgentTypes(db: Db, ids: readonly string[]): void {

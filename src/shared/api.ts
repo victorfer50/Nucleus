@@ -264,7 +264,7 @@ export interface NucleusApi {
     /** Rattache l'agent à un autre parent du même projet (null = racine). Refuse les cycles. */
     move(id: string, parentId: string | null): Promise<Agent>;
     removalImpact(id: string): Promise<RemovalImpact>;
-    /** Supprime l'agent et ses sous-agents ; leurs conversations sont conservées (décision D5). */
+    /** Supprime l'agent et ses sous-agents ; leurs conversations sont conservées. */
     remove(id: string): Promise<RemovalImpact>;
     /** Demande au moteur choisi une proposition d'agents (rien n'est créé) ; progression par app.onEvent. */
     design(input: AgentDesignRequest): Promise<AgentPlan>;

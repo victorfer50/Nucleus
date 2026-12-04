@@ -1,4 +1,4 @@
-// Jeux de données : l'exemple de la maquette (chargé à la demande) et un jeu volumineux pour les tests.
+// Jeux de données : l'exemple (chargé à la demande) et un jeu volumineux pour les tests.
 import {
   DEFAULT_AGENT_TYPES,
   ROOT_AGENT_DEFAULTS,
@@ -212,7 +212,7 @@ function insertTree(
       kind: agent.kind,
       position,
       config: {
-        // Les sous-agents sans modèle propre héritent de leur parent (décision D10).
+        // Les sous-agents sans modèle propre héritent de leur parent.
         model: agent.model ?? (isRoot ? ROOT_AGENT_DEFAULTS.model : null),
         effort: agent.effort ?? (isRoot ? ROOT_AGENT_DEFAULTS.effort : null),
         maxTokens: isRoot ? ROOT_AGENT_DEFAULTS.maxTokens : null,
@@ -250,7 +250,7 @@ function insertProjects(db: Db, projects: SeedProject[], after?: () => void): vo
   })();
 }
 
-/** Charge l'exemple de la maquette (projets, agents et conversations), uniquement dans une base sans projet. */
+/** Charge l'exemple (projets, agents et conversations), uniquement dans une base sans projet. */
 export function loadExample(db: Db): boolean {
   if (countProjects(db) > 0) return false;
   insertProjects(db, EXAMPLE_PROJECTS, () => {

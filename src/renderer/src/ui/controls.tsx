@@ -1,4 +1,4 @@
-// Contrôles de formulaire Nucléus (style de la maquette validée).
+// Contrôles de formulaire Nucléus.
 import {
   useEffect,
   useLayoutEffect,

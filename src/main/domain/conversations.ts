@@ -193,7 +193,7 @@ export function showMessageVersion(db: Db, messageId: string, offset: -1 | 1): M
   })();
 }
 
-/** Enregistre un message de l'utilisateur. La réponse de l'agent arrivera avec l'intégration IA (phase 6). */
+/** Enregistre un message de l'utilisateur ; l'interface demande ensuite la réponse de l'agent à part. */
 export function sendMessage(db: Db, conversationId: string, text: string): Message {
   return db.transaction(() => {
     const conversation = getConversation(db, conversationId);

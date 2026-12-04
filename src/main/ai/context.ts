@@ -1,4 +1,4 @@
-// Contexte envoyé au fournisseur : instructions système de l'agent, réglages hérités (décision D10)
+// Contexte envoyé au fournisseur : instructions système de l'agent, réglages hérités
 // et historique de la conversation.
 //
 // L'historique est « en ajout seul » : chaque tour est renvoyé exactement comme la première fois,

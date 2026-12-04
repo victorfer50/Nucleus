@@ -1,6 +1,6 @@
 // Dossiers des projets sur le disque : emplacement commun, création d'un dossier par projet, dépôt Git.
 // Nucléus crée des dossiers et lance `git init` à la demande ; il ne supprime, ne déplace ni ne renomme
-// jamais un dossier (décision D6).
+// jamais un dossier.
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';

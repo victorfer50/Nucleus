@@ -57,7 +57,7 @@ export function projectRemovalImpact(db: Db, id: string): RemovalImpact {
 }
 
 /**
- * Suppression définitive (décision D5) : le projet, ses agents, ses conversations et leurs messages.
+ * Suppression définitive : le projet, ses agents, ses conversations et leurs messages.
  * L'appelant fait une sauvegarde de la base juste avant.
  */
 export function removeProject(db: Db, id: string): RemovalImpact {

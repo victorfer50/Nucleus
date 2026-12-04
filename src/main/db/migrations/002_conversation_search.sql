@@ -1,4 +1,4 @@
--- Nucléus — recherche des conversations par titre, sans accents ni casse (phase 5).
+-- Nucléus — recherche des conversations par titre, sans accents ni casse.
 -- title_search : titre « replié » (minuscules, sans accents), tenu à jour par l'application.
 -- nucleus_fold() est une fonction de l'application, déclarée à l'ouverture de la base.
 

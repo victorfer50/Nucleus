@@ -262,7 +262,7 @@ export function usageScopes(db: Db): {
 }
 
 // ---------------------------------------------------------------------------
-// Données de démonstration (exemple de la maquette, jeu de charge)
+// Données de démonstration (exemple, jeu de charge)
 // ---------------------------------------------------------------------------
 
 /** Générateur pseudo-aléatoire reproductible (mulberry32) : la démonstration est identique à chaque fois. */

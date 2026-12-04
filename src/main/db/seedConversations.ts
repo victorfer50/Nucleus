@@ -1,4 +1,4 @@
-// Conversations d'exemple (maquette validée) et jeu volumineux pour les tests de fluidité.
+// Conversations d'exemple et jeu volumineux pour les tests de fluidité.
 // Les réponses d'exemple sont rédigées à la main pour illustrer l'interface : aucune n'a été produite par une IA.
 import { foldText } from '../../shared/text';
 import { uuidv7 } from '../ids';

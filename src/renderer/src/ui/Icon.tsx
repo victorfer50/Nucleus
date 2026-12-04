@@ -1,4 +1,4 @@
-// Jeu d'icônes Nucléus : traits simples sur une grille 24 × 24 (style de la maquette).
+// Jeu d'icônes Nucléus : traits simples sur une grille 24 × 24.
 const PATHS = {
   // Interface
   plus: 'M12 5v14M5 12h14',

@@ -23,7 +23,7 @@ export interface GitHostAccount {
   kind: GitHost;
   /** Site du service : https://github.com, https://gitlab.com ou un serveur GitLab. */
   baseUrl: string;
-  /** Identifiant du compte (« victorfer50 »), propriétaire des dépôts créés. */
+  /** Identifiant du compte (« octocat »), propriétaire des dépôts créés. */
   login: string;
   displayName: string | null;
   profileUrl: string;

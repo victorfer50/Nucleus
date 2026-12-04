@@ -67,7 +67,7 @@ export interface AgentDefaults {
 
 /**
  * Crée un agent au bout de l'éventail de son parent, avec les outils par défaut de son type.
- * Un agent racine reçoit les réglages par défaut ; un sous-agent hérite de son parent (décision D10).
+ * Un agent racine reçoit les réglages par défaut ; un sous-agent hérite de son parent.
  */
 export function createAgent(db: Db, input: NewAgent, defaults: AgentDefaults = ROOT_AGENT_DEFAULTS): Agent {
   const id = db.transaction(() => {
@@ -188,7 +188,7 @@ export function agentRemovalImpact(db: Db, id: string): RemovalImpact {
 }
 
 /**
- * Supprime l'agent et toute sa branche (décision D5). Les conversations sont conservées :
+ * Supprime l'agent et toute sa branche. Les conversations sont conservées :
  * elles restent rattachées au projet, avec le nom de l'agent qui les menait.
  */
 export function removeAgent(db: Db, id: string): RemovalImpact {

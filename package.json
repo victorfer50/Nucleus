@@ -3,6 +3,15 @@
   "productName": "Nucléus",
   "version": "0.1.0",
   "description": "Centre de contrôle pour organiser et piloter des équipes d’agents intelligents.",
+  "author": "victorfer50",
+  "homepage": "https://github.com/victorfer50/Nucleus#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/victorfer50/Nucleus.git"
+  },
+  "bugs": {
+    "url": "https://github.com/victorfer50/Nucleus/issues"
+  },
   "private": true,
   "main": "./out/main/index.js",
   "license": "UNLICENSED",

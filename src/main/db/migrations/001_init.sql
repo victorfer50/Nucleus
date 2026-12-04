@@ -1,4 +1,4 @@
--- Nucléus — schéma initial (voir docs/conception.md, section 4).
+-- Nucléus — schéma initial.
 -- Identifiants : UUID v7 (TEXT). Dates : ISO 8601 UTC (TEXT).
 
 CREATE TABLE projects (
@@ -48,7 +48,7 @@ BEGIN
   SELECT RAISE(ABORT, 'agent parent must belong to the same project');
 END;
 
--- Configuration d'un agent. model NULL = hérite du parent (décision D10).
+-- Configuration d'un agent. model NULL = hérite du parent.
 CREATE TABLE agent_configurations (
   agent_id         TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
   provider         TEXT NOT NULL DEFAULT 'anthropic',

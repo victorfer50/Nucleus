@@ -81,8 +81,8 @@ export const AGENT_TYPE_ICON_LABELS: Record<AgentTypeIcon, string> = {
 };
 
 /**
- * Types d'agent d'origine (décision D4), recopiés dans la base par la migration 005 et restaurés si besoin
- * par l'exemple de la maquette. Ensuite, les types se gèrent dans Réglages › Types d'agent.
+ * Types d'agent d'origine, recopiés dans la base par la migration 005 et restaurés si besoin
+ * par le chargement de l'exemple. Ensuite, les types se gèrent dans Réglages › Types d'agent.
  */
 export const DEFAULT_AGENT_TYPES = [
   {
@@ -109,7 +109,7 @@ export type DefaultAgentTypeId = (typeof DEFAULT_AGENT_TYPES)[number]['id'];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
 
-/** Modèles proposés pour le fournisseur Anthropic (le catalogue sera fourni par le fournisseur en phase 6). */
+/** Modèles proposés pour le fournisseur Anthropic. */
 export const MODELS = [
   'claude-opus-5-5',
   'claude-sonnet-5-5',
@@ -118,7 +118,7 @@ export const MODELS = [
 ] as const;
 export const DEFAULT_MODEL = 'claude-opus-5-5';
 
-/** Réglages d'un nouvel agent racine ; un sous-agent hérite de son parent (décision D10). */
+/** Réglages d'un nouvel agent racine ; un sous-agent hérite de son parent. */
 export const ROOT_AGENT_DEFAULTS = { model: DEFAULT_MODEL, effort: 'high', maxTokens: 16000 } as const;
 
 export const PERMISSION_MODES = {

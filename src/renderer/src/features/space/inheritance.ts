@@ -8,7 +8,7 @@ export interface Inherited<T> {
 }
 
 /**
- * Configuration effective d'un agent (décision D10) : un champ vide hérite du parent le plus proche
+ * Configuration effective d'un agent : un champ vide hérite du parent le plus proche
  * qui le définit ; à défaut, les valeurs par défaut de l'application.
  */
 export function effectiveConfig(

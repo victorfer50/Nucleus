@@ -1,4 +1,4 @@
-// Demandes de confirmation avant les suppressions (décision D5).
+// Demandes de confirmation avant les suppressions.
 import type { Project } from '../../../../shared/types';
 import { errorMessage } from '../../lib/errors';
 import { useDialogs } from '../../stores/dialogs';

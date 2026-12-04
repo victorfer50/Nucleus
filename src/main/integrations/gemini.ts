@@ -1,4 +1,4 @@
-// Countersoft Gemini (serveur de l'entreprise, versions 5 à 7) : nom d'utilisateur et clé d'API
+// Countersoft Gemini (serveur auto-hébergé, versions 5 à 7) : nom d'utilisateur et clé d'API
 // (profil › onglet « Password »), en authentification Basic sur {racine}/api/…
 // Un serveur en authentification Windows refuse la clé d'API : il faut alors un site en authentification par formulaire.
 import type { RemoteProject } from '../../shared/types';

@@ -7,8 +7,6 @@ un forfait claude.ai. Toutes les données restent sur votre poste.
 
 Electron · React · TypeScript · SQLite
 
-Conception, architecture et décisions : [docs/conception.md](docs/conception.md).
-
 ## Prérequis
 
 - Windows 10 ou 11

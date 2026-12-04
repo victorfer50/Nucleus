@@ -200,7 +200,7 @@ export interface Project {
 
 export interface AgentConfig {
   provider: string;
-  /** null = hérite du parent (décision D10). */
+  /** null = hérite du parent. */
   model: string | null;
   systemPrompt: string;
   effort: Effort | null;
@@ -262,7 +262,7 @@ export interface SpaceData {
 }
 
 // ---------------------------------------------------------------------------
-// Modifications (phase 4)
+// Modifications
 // ---------------------------------------------------------------------------
 
 export interface NewProject {
@@ -391,7 +391,7 @@ export interface RemovalImpact {
 }
 
 // ---------------------------------------------------------------------------
-// Conversations et messages (phase 5)
+// Conversations et messages
 // ---------------------------------------------------------------------------
 
 /** Portée des listes : tout, un projet, ou un agent avec ses sous-agents. */
@@ -524,7 +524,7 @@ export interface MessagePage {
 }
 
 // ---------------------------------------------------------------------------
-// Intégration IA (phase 6)
+// Intégration IA
 // ---------------------------------------------------------------------------
 
 /** Moteur des réponses : l'API Anthropic (clé API) ou Claude Code installé sur le poste (forfait claude.ai). */

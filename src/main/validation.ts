@@ -173,7 +173,7 @@ export const usageFilterSchema: z.ZodType<UsageFilter> = z.strictObject({
   model: z.string().min(1).max(120).nullable(),
 });
 
-// Conversations et messages (phase 5)
+// Conversations et messages
 
 export const conversationScopeSchema: z.ZodType<ConversationScope> = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('all') }),

@@ -44,7 +44,7 @@ interface SpaceState {
   select: (id: string, options?: { toggle?: boolean }) => void;
   foldAll: () => void;
 
-  // Modifications (phase 4) : chaque action enregistre dans la base puis met l'espace à jour.
+  // Modifications : chaque action enregistre dans la base puis met l'espace à jour.
   /**
    * `git` : initialise un dépôt Git dans le dossier créé (local, ou créé aussi sur GitHub / GitLab et relié
    * comme origin) ; un échec est signalé sans annuler le projet.

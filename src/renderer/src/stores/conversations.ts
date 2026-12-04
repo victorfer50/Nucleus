@@ -56,7 +56,7 @@ interface ConversationsState {
   /** Volets « Épinglées » et « Récentes » repliés. */
   sidebar: SidebarSettings;
 
-  /** Conversation affichée au centre (décision D6). */
+  /** Conversation affichée au centre. */
   open: OpenTarget | null;
   current: Conversation | null;
   messages: Message[];

@@ -98,27 +98,27 @@ describe('adresses des dépôts distants', () => {
       '[remote "amont"]',
       '\turl = https://github.com/autre/depot.git',
       '[remote "origin"]',
-      '\turl = https://victorfer50@github.com/victorfer50/Nucleus.git',
+      '\turl = https://octocat@github.com/octocat/Hello-World.git',
       '\tfetch = +refs/heads/*:refs/remotes/origin/*',
     ].join('\r\n');
-    expect(originFromGitConfig(config)).toBe('https://victorfer50@github.com/victorfer50/Nucleus.git');
+    expect(originFromGitConfig(config)).toBe('https://octocat@github.com/octocat/Hello-World.git');
     expect(originFromGitConfig('[core]\n\tbare = false\n')).toBeNull();
   });
 
   it('reconnaît GitHub et GitLab sous toutes leurs formes', () => {
-    expect(parseGitRemote('https://victorfer50@github.com/victorfer50/Nucleus.git')).toEqual({
+    expect(parseGitRemote('https://octocat@github.com/octocat/Hello-World.git')).toEqual({
       kind: 'github',
       host: 'github.com',
-      path: 'victorfer50/Nucleus',
-      webUrl: 'https://github.com/victorfer50/Nucleus',
+      path: 'octocat/Hello-World',
+      webUrl: 'https://github.com/octocat/Hello-World',
     });
-    expect(parseGitRemote('git@github.com:victorfer50/Nucleus.git')).toMatchObject({
+    expect(parseGitRemote('git@github.com:octocat/Hello-World.git')).toMatchObject({
       kind: 'github',
-      webUrl: 'https://github.com/victorfer50/Nucleus',
+      webUrl: 'https://github.com/octocat/Hello-World',
     });
-    expect(parseGitRemote('ssh://git@github.com/victorfer50/Nucleus')).toMatchObject({
+    expect(parseGitRemote('ssh://git@github.com/octocat/Hello-World')).toMatchObject({
       kind: 'github',
-      path: 'victorfer50/Nucleus',
+      path: 'octocat/Hello-World',
     });
     expect(parseGitRemote('https://gitlab.com/groupe/sous-groupe/projet.git')).toEqual({
       kind: 'gitlab',

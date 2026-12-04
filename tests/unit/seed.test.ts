@@ -22,7 +22,7 @@ describe('jeux de données', () => {
   });
   afterEach(() => db.close());
 
-  it('charge l’exemple de la maquette une seule fois', () => {
+  it('charge l’exemple une seule fois', () => {
     expect(loadExample(db)).toBe(true);
     expect(listProjects(db).map((p) => p.name)).toEqual([
       'Projet Alpha',

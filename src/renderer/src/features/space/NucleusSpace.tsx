@@ -480,8 +480,8 @@ function EmptySpace() {
     <div className={styles.empty}>
       <h2>Votre espace est encore vide</h2>
       <p>
-        Créez votre premier projet : il apparaîtra en orbite autour du noyau. Vous pouvez aussi charger
-        l’exemple de la maquette (4 projets, 27 agents) pour explorer l’espace.
+        Créez votre premier projet : il apparaîtra en orbite autour du noyau. Vous pouvez aussi charger un
+        exemple (4 projets, 27 agents) pour explorer l’espace.
       </p>
       <div className={styles.emptyActions}>
         <Button variant="primary" icon="plus" onClick={() => openDialog({ kind: 'project' })}>

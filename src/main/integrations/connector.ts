@@ -91,7 +91,7 @@ export function normalizeBaseUrl(kind: IntegrationKind, input: string): string {
     return url.origin;
   }
 
-  // Gemini : serveur de l'entreprise, éventuellement dans un sous-dossier, en http sur un intranet.
+  // Gemini : serveur auto-hébergé, éventuellement dans un sous-dossier, en http sur un intranet.
   const url = parseUrl(withScheme(raw), service);
   const path = url.pathname.replace(/\/+$/, '').replace(/\/(workspace|project|item|api)(\/.*)?$/i, '');
   return `${url.origin}${path}`;

@@ -11,3 +11,6 @@ playwright-report/
 Thumbs.db
 .env
 .env.*
+
+# Documentation technique interne : gardée en local, jamais publiée
+docs/

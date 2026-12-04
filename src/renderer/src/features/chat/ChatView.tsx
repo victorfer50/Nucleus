@@ -30,7 +30,7 @@ import { buildTree } from '../space/tree';
 import styles from './Chat.module.css';
 import { Markdown } from './Markdown';
 
-/** Conversation ouverte au centre, à la place de l'espace (décision D6) ; retour en un clic. */
+/** Conversation ouverte au centre, à la place de l'espace ; retour en un clic. */
 export function ChatView() {
   const open = useConversations((s) => s.open);
   const data = useSpace((s) => s.data);

@@ -1,4 +1,4 @@
-// Interface commune des fournisseurs d'IA (décision D9 : Anthropic en premier).
+// Interface commune des fournisseurs d'IA.
 // Ajouter un fournisseur = un fichier qui implémente ChatProvider, sans toucher au reste.
 import type { Effort } from '../../shared/catalog';
 import { UserError } from '../errors';
