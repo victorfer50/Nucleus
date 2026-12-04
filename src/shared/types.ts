@@ -1,6 +1,7 @@
 // Types partagés entre le processus principal, le preload et l'interface.
 // Ce dossier ne doit dépendre ni de Node ni du DOM.
 import type { AgentTypeIcon, ColorKey, Effort, PermissionMode, ProjectIcon, ToolKey } from './catalog';
+import type { Currency, Money } from './money';
 
 export const THEMES = ['dark', 'light'] as const;
 export type Theme = (typeof THEMES)[number];
@@ -37,6 +38,8 @@ export interface GeneralSettings {
   globalShortcut: string | null;
   /** Demander confirmation avant d'archiver une conversation. */
   confirmArchive: boolean;
+  /** Monnaie des montants (équivalent API, tarifs, export) ; convertis du dollar au taux de la BCE. */
+  currency: Currency;
 }
 
 export const GLOBAL_SHORTCUTS = ['Ctrl+Alt+N', 'Ctrl+Shift+Space', 'Alt+Space', 'Ctrl+Alt+Space'] as const;
@@ -120,7 +123,13 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   layout: { leftOpen: true, rightOpen: true, leftWidth: 296, rightWidth: 340 },
   sidebar: { pinnedCollapsed: false, recentCollapsed: false },
-  general: { startupView: 'space', closeToTray: false, globalShortcut: null, confirmArchive: false },
+  general: {
+    startupView: 'space',
+    closeToTray: false,
+    globalShortcut: null,
+    confirmArchive: false,
+    currency: 'USD',
+  },
   appearance: {
     zoom: 1,
     reduceMotion: false,
@@ -570,7 +579,9 @@ export type AppEvent =
   /** Conversation modifiée hors de l'interface (titre rédigé par l'IA, archivage automatique…). */
   | { type: 'conversations-changed' }
   /** Proposition d'agents en cours de rédaction : caractères reçus du moteur. */
-  | { type: 'agent-design-progress'; requestId: string; chars: number };
+  | { type: 'agent-design-progress'; requestId: string; chars: number }
+  /** Monnaie ou taux de change modifiés (réglage changé, taux de la BCE du jour reçu). */
+  | { type: 'money-changed'; money: Money };
 
 export const APP_EVENT_CHANNEL = 'app:event';
 

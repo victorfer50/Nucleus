@@ -49,6 +49,7 @@ import type {
   TicketSource,
   TicketSync,
 } from './types';
+import type { Money } from './money';
 
 /**
  * Contrat IPC : chaque canal avec ses arguments et son résultat.
@@ -110,6 +111,7 @@ export interface IpcContract {
   'agentTypes:remove': { args: [id: string]; result: void };
   'usage:report': { args: [filter: UsageFilter]; result: UsageReport };
   'usage:export-csv': { args: [filter: UsageFilter]; result: string | null };
+  'money:get': { args: []; result: Money };
   'integrations:list': { args: []; result: Integration[] };
   'integrations:save': { args: [id: string | null, input: IntegrationInput]; result: Integration };
   'integrations:test': { args: [id: string]; result: Integration };
@@ -275,6 +277,10 @@ export interface NucleusApi {
     report(filter: UsageFilter): Promise<UsageReport>;
     /** Enregistre toutes les requêtes de la période filtrée en CSV ; chemin du fichier, ou null si annulé. */
     exportCsv(filter: UsageFilter): Promise<string | null>;
+  };
+  money: {
+    /** Monnaie des montants et taux appliqué ; met à jour les taux de la BCE en arrière-plan si besoin. */
+    get(): Promise<Money>;
   };
   integrations: {
     /** Connexions aux services de tickets, sans leurs jetons (seulement les quatre derniers caractères). */

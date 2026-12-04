@@ -1,15 +1,8 @@
-// Nombres, montants et dates de la page Consommation, en français. Fonctions pures : testées unitairement.
+// Nombres et dates de la page Consommation, en français (les montants : shared/money.ts). Fonctions pures : testées unitairement.
 import type { UsagePeriod, UsageReport } from '../../../../shared/types';
 
 const integer = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 const oneDecimal = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
-const dollars = new Intl.NumberFormat('fr-FR', {
-  style: 'currency',
-  currency: 'USD',
-  currencyDisplay: 'narrowSymbol',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 
 /** Entier complet : « 12 345 ». */
 export function formatInteger(n: number): string {
@@ -23,12 +16,6 @@ export function formatCompact(n: number): string {
   if (abs < 1_000_000) return `${oneDecimal.format(n / 1000)} k`;
   if (abs < 1_000_000_000) return `${oneDecimal.format(n / 1_000_000)} M`;
   return `${oneDecimal.format(n / 1_000_000_000)} Md`;
-}
-
-/** Équivalent API : « 12,34 $ », « < 0,01 $ » pour une somme non nulle mais infime. */
-export function formatCost(n: number): string {
-  if (n > 0 && n < 0.005) return `< ${dollars.format(0.01)}`;
-  return dollars.format(n);
 }
 
 /** Durée courte : « 850 ms », « 4,2 s », « 2 min 05 s ». */

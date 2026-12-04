@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   bucketLabel,
   formatCompact,
-  formatCost,
   formatDelta,
   formatDuration,
   formatShare,
@@ -19,12 +18,6 @@ describe('formats de la page Consommation', () => {
     expect(plain(formatCompact(12_340))).toBe('12,3 k');
     expect(plain(formatCompact(4_200_000))).toBe('4,2 M');
     expect(plain(formatCompact(1_100_000_000))).toBe('1,1 Md');
-  });
-
-  it('affiche l’équivalent API en dollars, et les sommes infimes comme telles', () => {
-    expect(plain(formatCost(12.345))).toBe('12,35 $');
-    expect(plain(formatCost(0))).toBe('0,00 $');
-    expect(plain(formatCost(0.001))).toBe('< 0,01 $');
   });
 
   it('écrit les durées, les parts et les évolutions', () => {

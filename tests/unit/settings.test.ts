@@ -37,4 +37,21 @@ describe('réglages', () => {
     settings.setWindowState(state);
     expect(settings.getWindowState()).toEqual(state);
   });
+
+  it('garde la monnaie choisie ; le dollar pour les réglages enregistrés avant son ajout', () => {
+    const before = { startupView: 'space', closeToTray: true, globalShortcut: null, confirmArchive: false };
+    db.prepare(`INSERT INTO settings (key, value_json) VALUES ('general', ?)`).run(JSON.stringify(before));
+    expect(settings.get('general')).toEqual({ ...before, currency: 'USD' });
+    settings.set('general', { ...before, currency: 'EUR' });
+    expect(createSettingsStore(db).get('general').currency).toBe('EUR');
+    expect(() => settings.set('general', { ...before, currency: 'JPY' })).toThrow();
+  });
+
+  it('mémorise les derniers taux de change de la BCE', () => {
+    expect(settings.getExchangeRates()).toBeUndefined();
+    const rates = { EUR: 0.86, GBP: 0.75, date: '2026-12-03', source: 'ecb' as const, fetchedAt: 1 };
+    settings.setExchangeRates(rates);
+    expect(createSettingsStore(db).getExchangeRates()).toEqual(rates);
+    expect(() => settings.setExchangeRates({ ...rates, EUR: -1 })).toThrow();
+  });
 });

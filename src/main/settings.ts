@@ -9,6 +9,7 @@ import {
   type SettingKey,
   type Settings,
 } from '../shared/types';
+import { CURRENCIES } from '../shared/money';
 import type { Db } from './db/connection';
 import { UserError } from './errors';
 
@@ -27,6 +28,7 @@ const SETTING_SCHEMAS: { [K in SettingKey]: z.ZodType<Settings[K]> } = {
     closeToTray: z.boolean(),
     globalShortcut: z.enum(GLOBAL_SHORTCUTS).nullable(),
     confirmArchive: z.boolean(),
+    currency: z.enum(CURRENCIES),
   }),
   appearance: z.object({
     zoom: z.union(
@@ -82,6 +84,16 @@ const WINDOW_STATE_KEY = 'internal.window';
 /** Choisi par le sélecteur de dossiers de Windows, jamais saisi par l'interface. */
 const PROJECTS_ROOT_KEY = 'internal.projects-root';
 const projectsRootSchema = z.string().min(3).max(1000);
+/** Derniers taux de change de la BCE téléchargés, avec le moment du téléchargement. */
+const EXCHANGE_RATES_KEY = 'internal.exchange-rates';
+const exchangeRatesSchema = z.object({
+  EUR: z.number().positive(),
+  GBP: z.number().positive(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  source: z.literal('ecb'),
+  fetchedAt: z.number().int().nonnegative(),
+});
+export type CachedExchangeRates = z.infer<typeof exchangeRatesSchema>;
 
 export interface SettingsStore {
   get<K extends SettingKey>(key: K): Settings[K];
@@ -94,6 +106,8 @@ export interface SettingsStore {
   /** Emplacement des dossiers des projets choisi par l'utilisateur ; null = emplacement par défaut. */
   getProjectsRoot(): string | null;
   setProjectsRoot(path: string | null): void;
+  getExchangeRates(): CachedExchangeRates | undefined;
+  setExchangeRates(rates: CachedExchangeRates): void;
 }
 
 export function createSettingsStore(db: Db): SettingsStore {
@@ -145,6 +159,13 @@ export function createSettingsStore(db: Db): SettingsStore {
     setProjectsRoot(path) {
       if (path === null) db.prepare('DELETE FROM settings WHERE key = ?').run(PROJECTS_ROOT_KEY);
       else upsert.run(PROJECTS_ROOT_KEY, JSON.stringify(projectsRootSchema.parse(path)));
+    },
+    getExchangeRates() {
+      const parsed = exchangeRatesSchema.safeParse(read(EXCHANGE_RATES_KEY));
+      return parsed.success ? parsed.data : undefined;
+    },
+    setExchangeRates(rates) {
+      upsert.run(EXCHANGE_RATES_KEY, JSON.stringify(exchangeRatesSchema.parse(rates)));
     },
   };
 }

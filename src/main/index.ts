@@ -27,6 +27,7 @@ import { listAgentTypes } from './domain/agentTypes';
 import { autoArchiveInactive, getConversation } from './domain/conversations';
 import { registerIpcHandlers } from './ipc';
 import { installFileLog } from './logger';
+import { createMoneyService, fakeRatesFetch } from './money';
 import { rendererOrigin } from './policy';
 import { applyContentSecurity, registerAppProtocol, registerAppScheme } from './security';
 import { createSettingsStore } from './settings';
@@ -204,6 +205,17 @@ async function start(): Promise<void> {
         : (url, init) => net.fetch(url, init),
     log: (message, error) => console.warn(message, error),
   });
+  // Monnaie des montants : taux de la BCE, téléchargés seulement pour l'euro ou la livre. Taux simulés : tests.
+  const money = createMoneyService({
+    settings,
+    fetch:
+      !app.isPackaged && process.env.NUCLEUS_EXCHANGE_RATES === 'fake'
+        ? fakeRatesFetch
+        : (url, init) => net.fetch(url, init),
+    onChange: (current) => sendApp({ type: 'money-changed', money: current }),
+    log: (message, error) => console.warn(message, error),
+  });
+  void money.refresh();
   const getSpace = () => ({
     projects: listProjects(database),
     agents: listAgents(database),
@@ -254,6 +266,7 @@ async function start(): Promise<void> {
     },
     ai,
     integrations,
+    money,
     sendApp,
     shell,
     dataDir,

@@ -126,6 +126,7 @@ import {
   newTicketSourceSchema,
 } from './validation';
 import { buildUsageReport, usageCsv, usageCsvFileName } from './domain/usage';
+import type { MoneyService } from './money';
 
 type Result<C extends IpcChannel> = IpcContract[C]['result'] | Promise<IpcContract[C]['result']>;
 
@@ -142,6 +143,8 @@ export interface IpcDependencies {
   applySetting: (key: SettingKey, value: Settings[SettingKey]) => void;
   ai: AiService;
   integrations: IntegrationService;
+  /** Monnaie des montants et taux de change de la BCE. */
+  money: MoneyService;
   /** Événement envoyé à l'interface (progression d'une proposition d'agents…). */
   sendApp: (event: AppEvent) => void;
   shell: Shell;
@@ -208,6 +211,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const valid = deps.settings.parse(key, value);
     deps.applySetting(key, valid);
     deps.settings.set(key, valid);
+    if (key === 'general') deps.money.settingsChanged();
   });
 
   // Boîtes de dialogue de fichiers, rattachées à la fenêtre principale.
@@ -500,8 +504,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       filters: [{ name: 'CSV (tableur)', extensions: ['csv'] }],
     });
     if (!file) return null;
-    writeFileSync(file, usageCsv(db, filter), 'utf8');
+    writeFileSync(file, usageCsv(db, filter, Date.now(), deps.money.current()), 'utf8');
     return file;
+  });
+
+  handle('money:get', z.tuple([]), () => {
+    void deps.money.refresh();
+    return deps.money.current();
   });
 
   // Conversations et messages

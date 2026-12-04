@@ -17,6 +17,7 @@ import { firstConversationList, loadFonts, signalReadyWhenLoaded } from './lib/s
 import { useAi } from './stores/ai';
 import { useConversations } from './stores/conversations';
 import { useLayout } from './stores/layout';
+import { useMoney } from './stores/money';
 import { useSettings } from './stores/settings';
 import { useSpace } from './stores/space';
 import { useTheme } from './stores/theme';
@@ -57,7 +58,7 @@ export function App() {
             await useConversations.getState().openConversation(conversation.id, { keepPage: true });
         }
       });
-    void signalReadyWhenLoaded([layout, space, theme, settings, loadFonts()]);
+    void signalReadyWhenLoaded([layout, space, theme, settings, useMoney.getState().load(), loadFonts()]);
     // Réponses des agents diffusées en continu par le processus principal ; son à la fin de chacune.
     const unsubscribe = window.nucleus.ai.onEvent((event) => {
       useConversations.getState().handleEvent(event);
@@ -66,10 +67,12 @@ export function App() {
         void playReplySound(sound);
       }
     });
-    // Notification cliquée, titre rédigé par l'IA, archivage automatique.
+    // Notification cliquée, titre rédigé par l'IA, archivage automatique, monnaie ou taux de change modifiés.
     const unsubscribeApp = window.nucleus.app.onEvent((event) => {
       if (event.type === 'open-conversation') {
         void useConversations.getState().openConversation(event.conversationId);
+      } else if (event.type === 'money-changed') {
+        useMoney.getState().set(event.money);
       } else if (event.type === 'conversations-changed') {
         void useConversations.getState().refresh();
         const current = useConversations.getState().current;

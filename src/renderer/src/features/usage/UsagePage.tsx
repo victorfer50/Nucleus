@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { ENGINE_LABELS, MODEL_PRICES, PALETTE, type ColorKey } from '../../../../shared/catalog';
+import { CURRENCY_NAMES, convertUsd, describeRate } from '../../../../shared/money';
 import {
   USAGE_KIND_LABELS,
   type UsageReport,
@@ -10,6 +11,7 @@ import { useAgentTypes } from '../../lib/agentTypes';
 import { swatch, typeSwatch } from '../../lib/colors';
 import { relativeTime } from '../../lib/format';
 import { useConversations } from '../../stores/conversations';
+import { useFormatMoney, useMoney } from '../../stores/money';
 import { usePage } from '../../stores/page';
 import { useTheme } from '../../stores/theme';
 import { useUsage } from '../../stores/usage';
@@ -19,7 +21,6 @@ import { Donut, Heatmap, Legend, MeterList, TOKEN_SERIES, TimelineChart, type Do
 import {
   PERIOD_OPTIONS,
   formatCompact,
-  formatCost,
   formatDateTime,
   formatDelta,
   formatDuration,
@@ -35,7 +36,16 @@ const OTHER_COLOR = 'var(--text-3)';
 const AGENT_LIMIT = 8;
 
 const plural = (n: number, one: string, many: string) => `${formatInteger(n)} ${n > 1 ? many : one}`;
-const sliceMeta = (s: UsageSlice) => `${plural(s.requests, 'requête', 'requêtes')} · ${formatCost(s.cost)}`;
+/** Montant calculé en dollars, écrit dans la monnaie choisie (Réglages › Général), en vert : la couleur de l’argent. */
+function Money({ usd }: { usd: number }) {
+  const formatCost = useFormatMoney();
+  return <span className={styles.money}>{formatCost(usd)}</span>;
+}
+const sliceMeta = (s: UsageSlice): ReactNode => (
+  <>
+    {plural(s.requests, 'requête', 'requêtes')} · <Money usd={s.cost} />
+  </>
+);
 
 function Card({
   title,
@@ -74,10 +84,13 @@ function Stat({
   previous,
   sub,
   period,
+  money = false,
 }: {
   label: string;
   value: string;
   title?: string;
+  /** Montant (dans la monnaie choisie) : en vert. */
+  money?: boolean;
   current: number;
   previous: number | null;
   sub: string;
@@ -89,7 +102,7 @@ function Stat({
   return (
     <div className={styles.stat}>
       <span className={styles.statLabel}>{label}</span>
-      <strong className={styles.statValue} title={title}>
+      <strong className={money ? `${styles.statValue} ${styles.money}` : styles.statValue} title={title}>
         {value}
       </strong>
       {delta && (
@@ -109,6 +122,7 @@ function Stats({ report }: { report: UsageReport }) {
   const option = PERIOD_OPTIONS.find((o) => o.value === report.filter.period)!;
   const period = `${option.label} précédents`;
   const failures = t.errors + t.stopped;
+  const formatCost = useFormatMoney();
   return (
     <div className={styles.stats} data-testid="usage-stats">
       <Stat
@@ -123,6 +137,7 @@ function Stats({ report }: { report: UsageReport }) {
       <Stat
         label="Équivalent API"
         value={formatCost(t.cost)}
+        money
         current={t.cost}
         previous={p?.cost ?? null}
         period={period}
@@ -360,7 +375,7 @@ function RankingCards({ report }: { report: UsageReport }) {
               <p className={styles.more}>
                 Et {plural(hidden.length, 'autre agent', 'autres agents')} :{' '}
                 {formatCompact(hidden.reduce((n, s) => n + s.tokens, 0))} tokens,{' '}
-                {formatCost(hidden.reduce((n, s) => n + s.cost, 0))}.
+                <Money usd={hidden.reduce((n, s) => n + s.cost, 0)} />.
               </p>
             )}
           </>
@@ -393,6 +408,7 @@ function RankingCards({ report }: { report: UsageReport }) {
 function TopConversations({ report }: { report: UsageReport }) {
   // Ouvrir la conversation ferme la page.
   const open = (id: string) => void useConversations.getState().openConversation(id);
+  const formatCost = useFormatMoney();
   return (
     <Card title="Conversations les plus coûteuses" hint="Équivalent API" testId="usage-conversations">
       {report.topConversations.length ? (
@@ -409,7 +425,7 @@ function TopConversations({ report }: { report: UsageReport }) {
                   </small>
                 </span>
                 <span className={styles.topValues}>
-                  <strong className={styles.num}>{formatCost(c.cost)}</strong>
+                  <strong className={styles.money}>{formatCost(c.cost)}</strong>
                   <small>
                     {formatCompact(c.tokens)} tokens · {plural(c.requests, 'requête', 'requêtes')} ·{' '}
                     {relativeTime(c.lastAt)}
@@ -555,7 +571,7 @@ function Requests({ report }: { report: UsageReport }) {
                   <td className={styles.right}>{formatInteger(e.cacheReadTokens)}</td>
                   <td className={styles.right}>{formatInteger(e.cacheWriteTokens)}</td>
                   <td className={styles.right}>{formatInteger(e.outputTokens)}</td>
-                  <td className={styles.right}>{e.cost === null ? '—' : formatCost(e.cost)}</td>
+                  <td className={styles.right}>{e.cost === null ? '—' : <Money usd={e.cost} />}</td>
                   <td className={styles.right}>{formatDuration(e.durationMs)}</td>
                   <td>
                     <span className={`${styles.outcome} ${OUTCOMES[e.outcome].className}`}>
@@ -579,9 +595,12 @@ function Requests({ report }: { report: UsageReport }) {
   );
 }
 
-const usd = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-
 function Notes() {
+  const money = useMoney((s) => s.money);
+  const words = CURRENCY_NAMES[money.currency].inWords;
+  const rate = describeRate(money);
+  /** Tarif par million de tokens, converti dans la monnaie choisie. */
+  const usd = (n: number) => convertUsd(n, money).toLocaleString('fr-FR', { maximumFractionDigits: 3 });
   return (
     <footer className={styles.notes}>
       <p>
@@ -592,8 +611,9 @@ function Notes() {
       </p>
       <p>
         <b>Équivalent API.</b> Estimation de ce que coûteraient ces requêtes avec une clé API, aux tarifs
-        publics d’Anthropic (dollars US par million de tokens). Avec Claude Code et un forfait, rien n’est
-        facturé au token : ce montant sert seulement à comparer.
+        publics d’Anthropic{rate && `, fixés en dollars US et convertis en ${words} au ${rate}`}. Tarifs
+        ci-dessous en {words} par million de tokens. Avec Claude Code et un forfait, rien n’est facturé au
+        token : ce montant sert seulement à comparer. La monnaie se choisit dans Réglages › Général.
       </p>
       <table className={styles.prices}>
         <thead>
@@ -613,15 +633,17 @@ function Notes() {
                 {p.long && (
                   <small>
                     {' '}
-                    au-delà de {formatCompact(p.long.threshold)} tokens d’entrée : {usd(p.long.input)} /{' '}
-                    {usd(p.long.output)} / {usd(p.long.cacheRead)} / {usd(p.long.cacheWrite)}
+                    au-delà de {formatCompact(p.long.threshold)} tokens d’entrée :{' '}
+                    <span className={styles.money}>
+                      {`${usd(p.long.input)} / ${usd(p.long.output)} / ${usd(p.long.cacheRead)} / ${usd(p.long.cacheWrite)}`}
+                    </span>
                   </small>
                 )}
               </td>
-              <td>{usd(p.input)}</td>
-              <td>{usd(p.output)}</td>
-              <td>{usd(p.cacheRead)}</td>
-              <td>{usd(p.cacheWrite)}</td>
+              <td className={styles.money}>{usd(p.input)}</td>
+              <td className={styles.money}>{usd(p.output)}</td>
+              <td className={styles.money}>{usd(p.cacheRead)}</td>
+              <td className={styles.money}>{usd(p.cacheWrite)}</td>
             </tr>
           ))}
         </tbody>
@@ -640,7 +662,10 @@ export function UsagePage() {
 
   // Données fraîches à chaque ouverture.
   useEffect(() => {
-    if (open) void useUsage.getState().load();
+    if (!open) return;
+    void useUsage.getState().load();
+    // Taux de change du jour, téléchargés en arrière-plan s'ils manquent (euro ou livre seulement).
+    void useMoney.getState().load();
   }, [open]);
 
   if (!open) return null;

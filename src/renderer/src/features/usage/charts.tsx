@@ -11,15 +11,8 @@ import {
   type RefObject,
 } from 'react';
 import type { UsageBucket, UsageReport } from '../../../../shared/types';
-import {
-  WEEKDAYS,
-  bucketLabel,
-  formatCompact,
-  formatCost,
-  formatInteger,
-  formatShare,
-  niceTicks,
-} from './format';
+import { useFormatMoney } from '../../stores/money';
+import { WEEKDAYS, bucketLabel, formatCompact, formatInteger, formatShare, niceTicks } from './format';
 import styles from './Usage.module.css';
 
 /** Largeur disponible d'un conteneur, suivie au redimensionnement. */
@@ -41,6 +34,8 @@ export interface TipRow {
   color?: string;
   value: string;
   label: string;
+  /** Montant (dans la monnaie choisie) : en vert. */
+  money?: boolean;
 }
 
 /** Info-bulle : la valeur d'abord, le nom ensuite, avec un trait court de la couleur de la série. */
@@ -72,7 +67,7 @@ function Tooltip({
           ) : (
             <i className={styles.lineKeyEmpty} />
           )}
-          <strong>{row.value}</strong>
+          <strong className={row.money ? styles.money : undefined}>{row.value}</strong>
           <span>{row.label}</span>
         </span>
       ))}
@@ -121,6 +116,7 @@ export function TimelineChart({
   buckets: UsageBucket[];
   granularity: UsageReport['granularity'];
 }) {
+  const formatCost = useFormatMoney();
   const [ref, width] = useWidth<HTMLDivElement>();
   const [active, setActive] = useState<number | null>(null);
   const height = 250;
@@ -169,7 +165,7 @@ export function TimelineChart({
     })),
     { value: formatCompact(total(b)), label: 'tokens au total' },
     { value: formatInteger(b.requests), label: b.requests > 1 ? 'requêtes' : 'requête' },
-    { value: formatCost(b.cost), label: 'équivalent API' },
+    { value: formatCost(b.cost), label: 'équivalent API', money: true },
   ];
 
   return (
@@ -301,6 +297,7 @@ function sector(cx: number, cy: number, r0: number, r1: number, a0: number, a1: 
 }
 
 export function Donut({ slices, unit = 'tokens' }: { slices: DonutSlice[]; unit?: string }) {
+  const formatCost = useFormatMoney();
   const [active, setActive] = useState<number | null>(null);
   const size = 176;
   const c = size / 2;
@@ -369,7 +366,7 @@ export function Donut({ slices, unit = 'tokens' }: { slices: DonutSlice[]; unit?
             </span>
             <span className={styles.num}>{formatCompact(s.value)}</span>
             <span className={styles.numMuted}>{formatShare(s.value, sum)}</span>
-            <span className={styles.numMuted}>{formatCost(s.cost)}</span>
+            <span className={styles.money}>{formatCost(s.cost)}</span>
           </li>
         ))}
       </ul>
@@ -388,7 +385,7 @@ export interface MeterItem {
   color: string;
   icon?: ReactNode;
   value: number;
-  meta: string;
+  meta: ReactNode;
   deleted?: boolean;
 }
 

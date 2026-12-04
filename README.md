@@ -50,6 +50,7 @@ projets se créent alors par défaut dans son sous-dossier `Projets`, jamais dan
 `NUCLEUS_SEED=stress` charge 300 agents et 10 000 conversations de test dans une base vide.
 `NUCLEUS_AI_PROVIDER=fake` remplace Anthropic par un fournisseur simulé (réponses sans réseau ni clé).
 `NUCLEUS_INTEGRATIONS=fake` remplace Jira, Azure DevOps, Trello et Gemini par un serveur simulé (jetons fictifs).
+`NUCLEUS_EXCHANGE_RATES=fake` remplace le fichier des taux de la BCE par des taux fixes (sans réseau).
 `NUCLEUS_CLAUDE_CODE` (exécutable) et `NUCLEUS_CLAUDE_CODE_SCRIPT` (script) remplacent Claude Code par une
 imitation, par exemple `node` et `tests/fixtures/fake-claude.cjs`.
 Ces variables ne sont lues qu’en développement, jamais par l’application installée.
@@ -86,8 +87,10 @@ dans la consommation.
 ### Consommation
 
 L’icône graphique de la barre de titre ouvre la page **Consommation** : tokens traités (entrée, cache, sortie),
-requêtes, échecs, délais, et un **équivalent API** en dollars, indicatif, calculé aux tarifs publics
-d’Anthropic (rien n’est facturé au token avec un forfait). Filtres par période, projet, agent (avec ses
+requêtes, échecs, délais, et un **équivalent API** indicatif, calculé aux tarifs publics d’Anthropic (rien
+n’est facturé au token avec un forfait). Il s’affiche en dollars, en euros ou en livres sterling, au choix dans
+Réglages › Général › **Monnaie** : les tarifs, fixés en dollars, sont alors convertis au taux de référence de
+la BCE, téléchargé au plus une fois par jour (fichier public, aucune donnée envoyée). Filtres par période, projet, agent (avec ses
 sous-agents), moteur et modèle ; courbe, répartition par modèle, classements par projet, agent et type, moments
 d’activité, conversations les plus coûteuses, limites du forfait signalées par Claude Code et détail des
 requêtes, exportable en CSV pour un tableur.

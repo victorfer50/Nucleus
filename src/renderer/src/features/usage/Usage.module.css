@@ -241,6 +241,12 @@
   color: var(--text-3);
 }
 
+/* Montants en dollars (équivalent API, tarifs) : vert de l’argent. */
+.money {
+  font-variant-numeric: tabular-nums;
+  color: var(--money);
+}
+
 .mono {
   font-family: var(--font-mono);
   font-size: 12px;
@@ -314,6 +320,10 @@
   min-width: 56px;
   font-variant-numeric: tabular-nums;
   color: var(--text);
+}
+
+.tooltipRow strong.money {
+  color: var(--money);
 }
 
 .lineKey,
@@ -404,7 +414,8 @@
 }
 
 .donutLegend li > .num,
-.donutLegend li > .numMuted {
+.donutLegend li > .numMuted,
+.donutLegend li > .money {
   text-align: right;
 }
 

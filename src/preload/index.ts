@@ -100,6 +100,9 @@ const api: NucleusApi = {
     report: (filter) => invoke('usage:report', filter),
     exportCsv: (filter) => invoke('usage:export-csv', filter),
   },
+  money: {
+    get: () => invoke('money:get'),
+  },
   integrations: {
     list: () => invoke('integrations:list'),
     save: (id, input) => invoke('integrations:save', id, input),

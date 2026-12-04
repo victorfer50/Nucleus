@@ -1,6 +1,8 @@
 // Page Consommation : rapport calculé à partir du journal des requêtes (usage_events), en heure locale.
-// Les tokens sont l'unité de référence ; l'« équivalent API » en dollars n'est qu'une estimation (tarifs publics).
+// Les tokens sont l'unité de référence ; l'« équivalent API » en dollars n'est qu'une estimation (tarifs publics),
+// convertie dans la monnaie choisie seulement à l'affichage et à l'export.
 import { ENGINE_LABELS, MODEL_PRICES, type ModelPrice } from '../../shared/catalog';
+import { convertUsd, DOLLARS, type Money } from '../../shared/money';
 import type {
   PlanLimitEvent,
   UsageBucket,
@@ -486,8 +488,8 @@ function localDateTime(iso: string): string {
 
 const seconds = (ms: number | null) => (ms === null ? null : Math.round(ms / 100) / 10);
 
-/** Toutes les requêtes de la période filtrée, une ligne chacune. */
-export function usageCsv(db: Db, filter: UsageFilter, now = Date.now()): string {
+/** Toutes les requêtes de la période filtrée, une ligne chacune ; l'équivalent API dans la monnaie choisie. */
+export function usageCsv(db: Db, filter: UsageFilter, now = Date.now(), money: Money = DOLLARS): string {
   const bounds = periodBounds(filter, now);
   const rows = query(db, filter, bounds.from, bounds.to);
   const header = [
@@ -503,7 +505,7 @@ export function usageCsv(db: Db, filter: UsageFilter, now = Date.now()): string 
     'Cache écrit',
     'Sortie',
     'Total tokens',
-    'Équivalent API (USD, indicatif)',
+    `Équivalent API (${money.currency}, indicatif)`,
     'Durée (s)',
     'Premier mot (s)',
     'Issue',
@@ -523,7 +525,7 @@ export function usageCsv(db: Db, filter: UsageFilter, now = Date.now()): string 
       row.cache_write_tokens,
       row.output_tokens,
       totalOf(row),
-      cost === null ? null : Math.round(cost * 10_000) / 10_000,
+      cost === null ? null : Math.round(convertUsd(cost, money) * 10_000) / 10_000,
       seconds(row.duration_ms),
       seconds(row.first_token_ms),
       OUTCOME_LABELS[row.outcome],

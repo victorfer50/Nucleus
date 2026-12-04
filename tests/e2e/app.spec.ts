@@ -3,10 +3,18 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** Environnement de l'application construite (out/), avec un dossier de données jetable. */
+/**
+ * Environnement de l'application construite (out/), avec un dossier de données jetable. Taux de change
+ * simulés : les tests ne téléchargent jamais le fichier de la BCE.
+ */
 function launchEnv(userDataDir: string, extraEnv: Record<string, string> = {}): Record<string, string> {
   return Object.fromEntries(
-    Object.entries({ ...process.env, NUCLEUS_USER_DATA: userDataDir, ...extraEnv }).filter(
+    Object.entries({
+      ...process.env,
+      NUCLEUS_USER_DATA: userDataDir,
+      NUCLEUS_EXCHANGE_RATES: 'fake',
+      ...extraEnv,
+    }).filter(
       (entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RENDERER_URL',
     ),
   );
@@ -68,6 +76,7 @@ test.describe('socle desktop', () => {
         'initialTheme',
         'integrations',
         'messages',
+        'money',
         'projects',
         'settings',
         'sound',
@@ -1088,6 +1097,58 @@ test.describe('page Consommation', () => {
     await other.click();
     await expect(settings).toBeHidden();
     await expect(chat.getByRole('heading', { name: otherTitle })).toBeVisible();
+    await app.close();
+  });
+
+  test('montre les montants dans la monnaie choisie, au taux de la BCE (simulé)', async () => {
+    let { app, page } = await launch(dir, { NUCLEUS_AI_PROVIDER: 'fake' });
+    const titleBar = () => page.getByRole('banner');
+    const usage = () => page.getByTestId('usage');
+    await page.getByRole('button', { name: 'Charger l’exemple' }).click();
+
+    // Dollars par défaut : les tarifs d'origine, sans conversion.
+    await titleBar().getByRole('button', { name: 'Consommation' }).click();
+    await expect(usage().getByTestId('usage-stats')).toContainText('$');
+
+    // Réglages › Général : euros, au taux de la BCE (fichier simulé du 3 décembre 2026).
+    await titleBar().getByRole('button', { name: 'Réglages', exact: true }).click();
+    const settings = page.getByTestId('settings');
+    const currency = settings.getByRole('group', { name: 'Monnaie des montants' });
+    await expect(currency.getByRole('button', { name: 'Dollar US ($)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(settings.getByTestId('money-rate')).toContainText('aucune conversion');
+    await currency.getByRole('button', { name: 'Euro (€)' }).click();
+    await expect(settings.getByTestId('money-rate')).toContainText(
+      'taux de référence de la BCE du 3 décembre 2026 (1 $ = 0,859 €)',
+    );
+
+    // Toute la page Consommation passe en euros, notes et export compris.
+    await titleBar().getByRole('button', { name: 'Consommation' }).click();
+    await expect(usage().getByTestId('usage-stats')).toContainText('€');
+    await expect(usage().getByTestId('usage-stats')).not.toContainText('$');
+    await expect(usage().getByTestId('usage-conversations')).toContainText('€');
+    await expect(usage().locator('footer')).toContainText(
+      'convertis en euros au taux de référence de la BCE du 3 décembre 2026',
+    );
+    const file = join(dir, 'consommation-euros.csv');
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as never;
+    }, file);
+    await usage().getByRole('button', { name: 'Exporter en CSV' }).first().click();
+    await expect(page.getByText(`Consommation exportée : ${file}`)).toBeVisible();
+    expect(readFileSync(file, 'utf8')).toContain(';Équivalent API (EUR, indicatif);');
+
+    // Livres sterling, retenues au redémarrage.
+    await titleBar().getByRole('button', { name: 'Réglages', exact: true }).click();
+    await currency.getByRole('button', { name: 'Livre sterling (£)' }).click();
+    await expect(settings.getByTestId('money-rate')).toContainText('1 $ = 0,751 £');
+    await page.waitForTimeout(300);
+    await app.close();
+    ({ app, page } = await launch(dir, { NUCLEUS_AI_PROVIDER: 'fake' }));
+    await titleBar().getByRole('button', { name: 'Consommation' }).click();
+    await expect(usage().getByTestId('usage-stats')).toContainText('£');
     await app.close();
   });
 });

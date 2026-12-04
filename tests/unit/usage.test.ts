@@ -12,6 +12,7 @@ import { createAgent, removeAgent } from '../../src/main/domain/agents';
 import { createConversation, removeConversation } from '../../src/main/domain/conversations';
 import { createProject, removeProject } from '../../src/main/domain/projects';
 import { buildUsageReport, costOf, localDay, periodBounds, usageCsv } from '../../src/main/domain/usage';
+import { moneyFor } from '../../src/shared/money';
 import { DEFAULT_USAGE_FILTER, type UsageFilter } from '../../src/shared/types';
 import { NOW, createTestDb, insertAgent, insertConversation, insertProject } from './helpers';
 
@@ -428,6 +429,17 @@ describe('export CSV', () => {
       '2026-11-25 09:05:07;Réponse;Claude Code (forfait);claude-opus-5-5;Alpha;Racine;' +
         '"Titre ; avec ""guillemets""";1000;0;0;500;1500;0,014;1,3;0,8;Terminée',
     );
+    expect(csv).toContain(';Équivalent API (USD, indicatif);');
+  });
+
+  it('donne l’équivalent API dans la monnaie choisie', () => {
+    const { root, conv } = setup();
+    usage({ at: new Date(2026, 10, 25, 9, 5, 7).toISOString(), conversationId: conv(root.id, 'A').id });
+    const euros = moneyFor('EUR', { EUR: 0.5, GBP: 0.25, date: '2026-12-03', source: 'ecb' });
+    const [header, line] = usageCsv(db, filter(), now, euros).split('\r\n');
+    expect(header).toContain(';Équivalent API (EUR, indicatif);');
+    // 0,014 $ au taux de 0,5 € pour 1 $.
+    expect(line).toContain(';1500;0,007;');
   });
 });
 

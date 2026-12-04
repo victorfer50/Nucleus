@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { CURRENCIES, CURRENCY_NAMES, describeRate } from '../../../../shared/money';
 import { GLOBAL_SHORTCUTS, type ProjectsRootInfo } from '../../../../shared/types';
 import { errorMessage } from '../../lib/errors';
+import { useMoney } from '../../stores/money';
 import { useSettings } from '../../stores/settings';
 import { useToast } from '../../stores/toast';
 import { Button, Segmented, Switch, controlStyles } from '../../ui/controls';
@@ -87,6 +89,8 @@ export function GeneralTab() {
         </Row>
       </Section>
 
+      <CurrencySection />
+
       <ProjectsFolderSection />
 
       <Section title="Confirmations">
@@ -98,6 +102,51 @@ export function GeneralTab() {
         />
       </Section>
     </>
+  );
+}
+
+/** Monnaie des montants : les tarifs d'Anthropic sont en dollars, convertis au taux de référence de la BCE. */
+function CurrencySection() {
+  const currency = useSettings((s) => s.general.currency);
+  const update = useSettings((s) => s.update);
+  const money = useMoney((s) => s.money);
+
+  // Taux du jour demandés à l'ouverture de l'onglet (téléchargés seulement s'ils manquent).
+  useEffect(() => {
+    void useMoney.getState().load();
+  }, []);
+
+  const rate = money.currency === currency ? describeRate(money) : null;
+  return (
+    <Section title="Monnaie">
+      <Row
+        label="Montants en"
+        description={
+          <span data-testid="money-rate">
+            {currency === 'USD'
+              ? 'Équivalent API de la page Consommation et export CSV. Les tarifs publics d’Anthropic sont en dollars : aucune conversion.'
+              : `Équivalent API de la page Consommation et export CSV, convertis du dollar au ${rate ?? 'taux de la BCE'}.`}
+          </span>
+        }
+      >
+        <Segmented
+          label="Monnaie des montants"
+          options={CURRENCIES.map((c) => ({
+            value: c,
+            label: `${CURRENCY_NAMES[c].name} (${CURRENCY_NAMES[c].symbol})`,
+          }))}
+          value={currency}
+          onChange={(next) => void update('general', { currency: next })}
+        />
+      </Row>
+      <div className={styles.stack}>
+        <p className={styles.note}>
+          Pour l’euro et la livre, Nucléus télécharge au plus une fois par jour le fichier public des taux de
+          référence de la Banque centrale européenne (publiés chaque jour ouvré) ; aucune donnée n’est
+          envoyée. Sans connexion, le dernier taux connu reste en vigueur. Les montants restent indicatifs.
+        </p>
+      </div>
+    </Section>
   );
 }
 
