@@ -22,6 +22,8 @@ import { createAiService, type AiService } from './ai/service';
 import type { Encryptor } from './ai/keys';
 import { createFakeTicketFetch } from './integrations/fake';
 import { createIntegrationService } from './integrations/service';
+import { createFakeGitHostFetch } from './git/fake';
+import { createGitHostingService } from './git/hosting';
 import { loadExample, loadStressData } from './db/seed';
 import { listAgentTypes } from './domain/agentTypes';
 import { autoArchiveInactive, getConversation } from './domain/conversations';
@@ -216,6 +218,16 @@ async function start(): Promise<void> {
     log: (message, error) => console.warn(message, error),
   });
   void money.refresh();
+  // Comptes GitHub et GitLab reliés par l'utilisateur. Services simulés : développement et tests uniquement.
+  const gitHosting = createGitHostingService({
+    settings,
+    encryptor,
+    fetch:
+      !app.isPackaged && process.env.NUCLEUS_INTEGRATIONS === 'fake'
+        ? createFakeGitHostFetch()
+        : (url, init) => net.fetch(url, init),
+    log: (message, error) => console.warn(message, error),
+  });
   const getSpace = () => ({
     projects: listProjects(database),
     agents: listAgents(database),
@@ -266,6 +278,7 @@ async function start(): Promise<void> {
     },
     ai,
     integrations,
+    gitHosting,
     money,
     sendApp,
     shell,

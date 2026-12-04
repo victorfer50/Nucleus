@@ -1,5 +1,13 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -73,6 +81,7 @@ test.describe('socle desktop', () => {
         'conversations',
         'data',
         'folders',
+        'gitHosts',
         'initialTheme',
         'integrations',
         'messages',
@@ -381,7 +390,7 @@ test.describe('dossiers des projets', () => {
     await expect(inspector.getByTestId('project-folder')).toHaveText(first);
     expect(existsSync(first)).toBe(true);
     if (git) {
-      await expect(inspector.getByText('Dépôt Git', { exact: true })).toBeVisible();
+      await expect(inspector.getByTestId('repository-chip')).toHaveText('Dépôt Git local');
       expect(existsSync(join(first, '.git'))).toBe(true);
     }
     await inspector.getByRole('button', { name: 'Copier le chemin' }).click();
@@ -891,6 +900,66 @@ test.describe('dossiers de conversations', () => {
   });
 });
 
+test.describe('projet client à plusieurs dépôts', () => {
+  test('une bulle par dépôt Azure DevOps du dossier, sans « Initialiser Git »', async () => {
+    const { app, page } = await launch(dir);
+    const inspector = page.getByTestId('inspector');
+    const dialog = page.getByRole('dialog');
+    // Dossier client déjà cloné (sans lancer Git) : un dossier .git et sa configuration par dépôt.
+    const client = join(dir, 'Client Acme');
+    const clone = (relative: string, origin?: string) => {
+      const gitDir = join(client, ...relative.split('/'), '.git');
+      mkdirSync(gitDir, { recursive: true });
+      writeFileSync(
+        join(gitDir, 'config'),
+        '[core]\n\tbare = false\n' + (origin ? `[remote "origin"]\n\turl = ${origin}\n` : ''),
+      );
+    };
+    clone('front', 'https://acme@dev.azure.com/acme/Client/_git/front');
+    clone('back', 'git@ssh.dev.azure.com:v3/acme/Client/back');
+    clone('docs/api', 'https://acme@dev.azure.com/acme/Client/_git/api-doc');
+    clone('outils');
+    clone('front/node_modules/paquet', 'https://github.com/inconnu/paquet.git');
+    await app.evaluate(({ dialog, shell }, chosen) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [chosen] })) as never;
+      const opened: string[] = [];
+      (globalThis as { opened?: string[] }).opened = opened;
+      shell.openExternal = (async (url: string) => void opened.push(url)) as never;
+    }, client);
+    const opened = () => app.evaluate(() => (globalThis as { opened?: string[] }).opened ?? []);
+
+    // Projet sans dossier, puis relié au dossier du client.
+    await page.getByTestId('space').getByRole('button', { name: 'Nouveau projet' }).click();
+    await dialog.getByLabel('Nom', { exact: true }).fill('Client Acme');
+    await dialog.getByRole('switch', { name: /Créer un dossier pour ce projet/ }).uncheck();
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click();
+    await expect(dialog).toBeHidden();
+    await inspector.getByRole('button', { name: 'Relier un dossier…' }).click();
+    await expect(inspector.getByTestId('project-folder')).toHaveText(client);
+
+    await expect(inspector).toContainText('4 dépôts Git dans ce dossier :');
+    const chips = inspector.getByTestId('repository-chip');
+    await expect(chips).toContainText([
+      'Azure DevOps · back',
+      'Azure DevOps · docs/api',
+      'Azure DevOps · front',
+      'Dépôt local · outils',
+    ]);
+    await expect(inspector.getByRole('button', { name: 'Initialiser Git' })).toHaveCount(0);
+
+    await chips.filter({ hasText: 'Azure DevOps · back' }).click();
+    await expect
+      .poll(async () => (await opened()).at(-1))
+      .toBe('https://dev.azure.com/acme/Client/_git/back');
+    await chips.filter({ hasText: 'docs/api' }).click();
+    await expect
+      .poll(async () => (await opened()).at(-1))
+      .toBe('https://dev.azure.com/acme/Client/_git/api-doc');
+    expect(await opened()).toHaveLength(2);
+    await app.close();
+  });
+});
+
 test.describe('intégrations de tickets', () => {
   // Services simulés : aucune requête ne quitte le poste ; les jetons sont fictifs.
   const FAKE = { NUCLEUS_AI_PROVIDER: 'fake', NUCLEUS_INTEGRATIONS: 'fake' };
@@ -984,6 +1053,157 @@ test.describe('intégrations de tickets', () => {
     await chat.getByRole('button', { name: 'Espace Nucléus' }).click();
     await inspector.getByRole('tab', { name: 'Tickets' }).click();
     await expect(inspector.getByTestId('ticket-source')).toHaveCount(0);
+    await app.close();
+  });
+});
+
+test.describe('hébergement du code (GitHub, GitLab)', () => {
+  // GitHub et GitLab simulés : aucune requête ne quitte le poste ; les jetons sont fictifs.
+  const FAKE = { NUCLEUS_INTEGRATIONS: 'fake' };
+
+  test('comptes reliés, dépôt créé sur GitHub ou GitLab, bulle qui ouvre le dépôt', async () => {
+    const { app, page } = await launch(dir, FAKE);
+    const git = await page.evaluate(async () => (await window.nucleus.projects.root()).gitAvailable);
+    test.skip(!git, 'Git n’est pas installé sur ce poste.');
+    // Le navigateur n'est jamais ouvert : les adresses sont relevées.
+    await app.evaluate(({ shell }) => {
+      const opened: string[] = [];
+      (globalThis as { opened?: string[] }).opened = opened;
+      shell.openExternal = (async (url: string) => void opened.push(url)) as never;
+    });
+    const opened = () => app.evaluate(() => (globalThis as { opened?: string[] }).opened ?? []);
+    const settings = page.getByTestId('settings');
+    const inspector = page.getByTestId('inspector');
+    const dialog = page.getByRole('dialog');
+    const crumbs = page.getByRole('navigation', { name: 'Fil d’Ariane' });
+    const hostRow = (name: string) =>
+      settings.getByTestId('git-host').filter({ has: page.getByText(name, { exact: true }) });
+
+    // Réglages › Intégrations › Hébergement du code : aucun compte relié.
+    await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+    await settings.getByRole('tab', { name: 'Intégrations' }).click();
+    await expect(settings.getByTestId('git-host')).toHaveCount(2);
+    await expect(hostRow('GitHub')).toContainText('Non relié');
+
+    // GitHub : page des jetons préremplie, jeton refusé, puis compte relié.
+    await hostRow('GitHub').getByRole('button', { name: 'Relier mon compte' }).click();
+    const github = settings.getByRole('form', { name: 'Relier un compte GitHub' });
+    await github.getByRole('button', { name: 'Ouvrir la page des jetons' }).click();
+    await expect
+      .poll(opened)
+      .toEqual(['https://github.com/settings/tokens/new?scopes=repo&description=Nucl%C3%A9us']);
+    await github.getByLabel('Jeton d’accès personnel').fill('ghp_jeton-refuse-0000');
+    await github.getByRole('button', { name: 'Vérifier et relier' }).click();
+    await expect(github.getByRole('alert')).toContainText('GitHub refuse les identifiants');
+    await github.getByLabel('Jeton d’accès personnel').fill('ghp_jeton-de-test-1234');
+    await github.getByRole('button', { name: 'Vérifier et relier' }).click();
+    await expect(hostRow('GitHub')).toContainText('Connecté en tant que compte-github-simule · jeton …1234');
+    await expect(hostRow('GitHub').getByTestId('git-host-status')).toHaveText('Connecté');
+
+    // GitLab : gitlab.com par défaut.
+    await hostRow('GitLab').getByRole('button', { name: 'Relier mon compte' }).click();
+    const gitlab = settings.getByRole('form', { name: 'Relier un compte GitLab' });
+    await expect(gitlab.getByLabel('Serveur GitLab (facultatif)')).toHaveValue('');
+    await gitlab.getByLabel('Jeton d’accès personnel').fill('glpat-jeton-de-test-5678');
+    await gitlab.getByRole('button', { name: 'Vérifier et relier' }).click();
+    await expect(hostRow('GitLab')).toContainText('Connecté en tant que compte-gitlab-simule · jeton …5678');
+    const exposed = await page.evaluate(() => window.nucleus.gitHosts.list());
+    expect(JSON.stringify(exposed)).not.toMatch(/ghp_|glpat-/);
+    await hostRow('GitHub').getByRole('button', { name: 'Tester' }).click();
+    await expect(page.getByText('GitHub : compte compte-github-simule vérifié.')).toBeVisible();
+    await settings.getByRole('button', { name: 'Retour' }).click();
+
+    // Nouveau projet avec dépôt : GitHub proposé d'abord, nom tiré du dossier, privé.
+    await page.getByTestId('space').getByRole('button', { name: 'Nouveau projet' }).click();
+    await dialog.getByLabel('Nom', { exact: true }).fill('Échecs & Dames');
+    await dialog.getByRole('switch', { name: /Initialiser un dépôt Git/ }).check();
+    const where = dialog.getByRole('group', { name: 'Où créer le dépôt' });
+    await expect(where.getByRole('button', { name: 'GitHub' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(where.getByRole('button')).toHaveText(['GitHub', 'GitLab', 'Local']);
+    await expect(dialog.getByLabel('Nom du dépôt sur GitHub')).toHaveValue('echecs-dames');
+    await expect(
+      dialog.getByRole('group', { name: 'Visibilité du dépôt' }).getByRole('button', { name: 'Privé' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click();
+    await expect(dialog).toBeHidden();
+    const chip = inspector.getByTestId('repository-chip');
+    await expect(chip).toContainText('GitHub · compte-github-simule/echecs-dames');
+    const first = join(dir, 'Projets', 'echecs-dames');
+    expect(readFileSync(join(first, '.git', 'config'), 'utf8')).toContain(
+      'url = https://compte-github-simule@github.com/compte-github-simule/echecs-dames.git',
+    );
+    // La bulle ouvre le dépôt dans le navigateur.
+    await chip.click();
+    await expect
+      .poll(async () => (await opened()).at(-1))
+      .toBe('https://github.com/compte-github-simule/echecs-dames');
+
+    // « Initialiser Git » depuis la fiche : GitLab, nom déjà pris, puis un autre nom, public.
+    await crumbs.getByRole('button', { name: 'Nucléus' }).click();
+    await inspector.getByRole('button', { name: 'Nouveau projet' }).click();
+    await dialog.getByLabel('Nom', { exact: true }).fill('Outil');
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click();
+    await expect(dialog).toBeHidden();
+    await inspector.getByRole('button', { name: 'Initialiser Git' }).click();
+    const form = inspector.getByRole('form', { name: 'Initialiser Git' });
+    await form
+      .getByRole('group', { name: 'Où créer le dépôt' })
+      .getByRole('button', { name: 'GitLab' })
+      .click();
+    await expect(form.getByLabel('Nom du dépôt sur GitLab')).toHaveValue('outil');
+    await form.getByLabel('Nom du dépôt sur GitLab').fill('Mon outil');
+    await expect(form.getByRole('button', { name: 'Créer sur GitLab' })).toBeDisabled();
+    await form.getByLabel('Nom du dépôt sur GitLab').fill('existe-deja');
+    await form.getByRole('button', { name: 'Créer sur GitLab' }).click();
+    await expect(form.getByRole('alert')).toContainText(
+      'un dépôt de ce nom existe déjà sur ce compte, choisissez un autre nom',
+    );
+    expect(existsSync(join(dir, 'Projets', 'outil', '.git'))).toBe(false);
+    await form.getByLabel('Nom du dépôt sur GitLab').fill('outil');
+    await form
+      .getByRole('group', { name: 'Visibilité du dépôt' })
+      .getByRole('button', { name: 'Public' })
+      .click();
+    await form.getByRole('button', { name: 'Créer sur GitLab' }).click();
+    await expect(form).toBeHidden();
+    await expect(chip).toContainText('GitLab · compte-gitlab-simule/outil');
+    await expect(
+      page.getByText('Dépôt compte-gitlab-simule/outil créé sur GitLab et relié au dossier'),
+    ).toBeVisible();
+    await chip.click();
+    await expect
+      .poll(async () => (await opened()).at(-1))
+      .toBe('https://gitlab.com/compte-gitlab-simule/outil');
+
+    // Dépôt local seulement, puis publié sur GitHub depuis sa bulle.
+    await crumbs.getByRole('button', { name: 'Nucléus' }).click();
+    await inspector.getByRole('button', { name: 'Nouveau projet' }).click();
+    await dialog.getByLabel('Nom', { exact: true }).fill('Brouillon');
+    await dialog.getByRole('switch', { name: /Initialiser un dépôt Git/ }).check();
+    await dialog
+      .getByRole('group', { name: 'Où créer le dépôt' })
+      .getByRole('button', { name: 'Local', exact: true })
+      .click();
+    await expect(dialog.getByLabel('Nom du dépôt sur GitHub')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(chip).toHaveText('Dépôt Git local');
+    await chip.click();
+    const publish = inspector.getByRole('form', { name: 'Publier le dépôt' });
+    await expect(publish.getByRole('group', { name: 'Où créer le dépôt' }).getByRole('button')).toHaveText([
+      'GitHub',
+      'GitLab',
+    ]);
+    await publish.getByRole('button', { name: 'Créer sur GitHub' }).click();
+    await expect(chip).toContainText('GitHub · compte-github-simule/brouillon');
+
+    // Déconnecter GitHub : le jeton est retiré, les dépôts restent.
+    await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+    await settings.getByRole('tab', { name: 'Intégrations' }).click();
+    await settings.getByRole('button', { name: 'Déconnecter GitHub' }).click();
+    await dialog.getByRole('button', { name: 'Déconnecter' }).click();
+    await expect(hostRow('GitHub')).toContainText('Non relié');
+    expect(existsSync(join(first, '.git'))).toBe(true);
     await app.close();
   });
 });

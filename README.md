@@ -49,7 +49,8 @@ En développement, la variable `NUCLEUS_USER_DATA` permet d’utiliser un autre 
 projets se créent alors par défaut dans son sous-dossier `Projets`, jamais dans les Documents.
 `NUCLEUS_SEED=stress` charge 300 agents et 10 000 conversations de test dans une base vide.
 `NUCLEUS_AI_PROVIDER=fake` remplace Anthropic par un fournisseur simulé (réponses sans réseau ni clé).
-`NUCLEUS_INTEGRATIONS=fake` remplace Jira, Azure DevOps, Trello et Gemini par un serveur simulé (jetons fictifs).
+`NUCLEUS_INTEGRATIONS=fake` remplace Jira, Azure DevOps, Trello, Gemini, GitHub et GitLab par des services
+simulés (jetons fictifs).
 `NUCLEUS_EXCHANGE_RATES=fake` remplace le fichier des taux de la BCE par des taux fixes (sans réseau).
 `NUCLEUS_CLAUDE_CODE` (exécutable) et `NUCLEUS_CLAUDE_CODE_SCRIPT` (script) remplacent Claude Code par une
 imitation, par exemple `node` et `tests/fixtures/fake-claude.cjs`.
@@ -113,12 +114,30 @@ processus GPU de Chromium, qui dessine toutes les fenêtres : affiché plus tôt
 Chaque nouveau projet peut avoir son propre dossier sur le disque, pour y ranger son code ou un dépôt Git. Il
 se crée dans l’emplacement choisi dans Réglages › Général › **Dossiers des projets** (par défaut
 `Documents\Nucléus`), sous un nom tiré du projet : « Projet Alpha » donne `projet-alpha`. La fenêtre
-« Nouveau projet » montre le chemin, permet de changer le nom ou de ne pas créer de dossier, et peut lancer
-`git init` (sans commit ni dépôt distant). La section **Dossier** de la fiche d’un projet l’ouvre dans
+« Nouveau projet » montre le chemin, permet de changer le nom ou de ne pas créer de dossier, et peut
+initialiser un dépôt Git : local, ou créé aussi sur GitHub ou GitLab (voir ci-dessous). La section **Dossier** de la fiche d’un projet l’ouvre dans
 l’Explorateur, copie son chemin, relie un autre dossier ou en crée un pour un projet qui n’en a pas.
 
 Nucléus ne supprime, ne déplace ni ne renomme jamais un dossier : renommer ou supprimer un projet laisse son
 dossier intact.
+
+## GitHub et GitLab
+
+Dans **Réglages › Intégrations › Hébergement du code**, reliez vous-même votre compte **GitHub** et/ou
+**GitLab** (gitlab.com ou votre propre serveur) avec un jeton d’accès personnel : « Ouvrir la page des jetons »
+ouvre la page du service déjà remplie (GitHub : portée `repo` ; GitLab : portée `api`), puis « Vérifier et
+relier » contrôle le compte avant de garder le jeton, chiffré par Windows.
+
+**Initialiser Git** (fiche d’un projet ou fenêtre « Nouveau projet ») propose alors GitHub, GitLab ou « Local
+» (dépôt local seulement), avec le nom du dépôt (celui du dossier) et sa visibilité (privé par défaut). Le dépôt est créé vide
+sur votre compte et relié au dossier comme `origin` : Nucléus ne fait ni commit ni envoi, le premier
+`git push` vous revient. La bulle **GitHub · compte/dépôt** de la fiche ouvre le dépôt dans le navigateur ; un
+« Dépôt Git local » se publie d’un clic sur sa bulle.
+
+Un projet client peut aussi être relié au dossier qui contient ses dépôts déjà clonés (front, back,
+documentation d’API…) : Nucléus les trouve, sur deux niveaux, et montre une bulle par dépôt, par exemple
+**Azure DevOps · front**, qui ouvre sa page (dev.azure.com, visualstudio.com ou Azure DevOps Server). Leurs
+liens ne sont pas à saisir : chaque dépôt cloné connaît le sien. « Initialiser Git » n’est alors pas proposé.
 
 ## Intégrations de tickets
 
@@ -147,7 +166,7 @@ relire et compléter avant de l’envoyer.
 ```
 src/
 ├── shared/     types et contrat IPC partagés (ni Node ni DOM)
-├── main/       processus principal : fenêtre, splashscreen (splash/), sécurité, IPC, règles métier (domain/), IA (ai/), tickets (integrations/), base SQLite, réglages
+├── main/       processus principal : fenêtre, splashscreen (splash/), sécurité, IPC, règles métier (domain/), IA (ai/), tickets (integrations/), GitHub et GitLab (git/), base SQLite, réglages
 ├── preload/    pont sécurisé : expose window.nucleus à l’interface
 └── renderer/   interface React : espace Nucléus (React Flow), inspecteur modifiable, dialogues, thèmes
 tests/

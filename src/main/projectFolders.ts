@@ -2,10 +2,12 @@
 // Nucléus crée des dossiers et lance `git init` à la demande ; il ne supprime, ne déplace ni ne renomme
 // jamais un dossier (décision D6).
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { isAbsolute, join, normalize } from 'node:path';
+import { originFromGitConfig, parseGitRemote } from '../shared/gitHosting';
 import { projectFolderNameProblem, projectFolderSlug } from '../shared/projectFolder';
-import type { ProjectFolderInfo, ProjectFolderPlan } from '../shared/types';
+import type { FolderRepository, ProjectFolderInfo, ProjectFolderPlan } from '../shared/types';
 import { UserError } from './errors';
 
 export function isDirectory(path: string): boolean {
@@ -116,15 +118,124 @@ export async function gitInit(path: string): Promise<void> {
   }
 }
 
-/** État du dossier d'un projet : aucun, présent (dépôt Git ou non) ou introuvable. */
-export async function projectFolderInfo(path: string | null): Promise<ProjectFolderInfo> {
+/** Relie le dépôt du dossier à son dépôt distant `origin`. */
+export async function gitAddOrigin(path: string, url: string): Promise<void> {
+  try {
+    await run(['remote', 'add', 'origin', url], path);
+  } catch (error) {
+    throw new UserError(`Git n’a pas pu relier le dépôt distant : ${(error as Error).message}`);
+  }
+}
+
+/** Adresse du dépôt distant `origin` ; null s'il n'y en a pas (ou pas de dépôt). */
+export async function gitOrigin(path: string): Promise<string | null> {
+  const dotGit = join(path, '.git');
+  try {
+    // Cas courant : un dossier .git, dont la configuration se lit directement (sans lancer Git).
+    if (statSync(dotGit).isDirectory())
+      return originFromGitConfig(readFileSync(join(dotGit, 'config'), 'utf8'));
+  } catch {
+    return null;
+  }
+  // .git est un fichier (dépôt lié, sous-module) : Git sait où trouver la configuration.
+  return run(['remote', 'get-url', 'origin'], path).then(
+    (url) => url || null,
+    () => null,
+  );
+}
+
+/** Dossiers jamais parcourus : dépendances, compilations, environnements (et les dossiers cachés). */
+const SKIPPED_FOLDERS = new Set([
+  'node_modules',
+  'bower_components',
+  'vendor',
+  'bin',
+  'obj',
+  'dist',
+  'build',
+  'out',
+  'target',
+  'venv',
+  '__pycache__',
+]);
+/** Au plus : dépôts montrés, sous-dossiers parcourus (un dossier relié par erreur reste rapide à lire). */
+const MAX_REPOSITORIES = 30;
+const MAX_FOLDERS = 400;
+
+const byName = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' }).compare;
+
+const isRepository = (path: string) => existsSync(join(path, '.git'));
+
+/** Sous-dossiers à parcourir, triés par nom (ni liens, ni dossiers cachés ou ignorés). */
+async function subfolders(path: string): Promise<string[]> {
+  try {
+    return (await readdir(path, { withFileTypes: true }))
+      .filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIPPED_FOLDERS.has(e.name.toLowerCase()))
+      .map((e) => e.name)
+      .sort(byName);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Dépôts Git d'un dossier : le dossier lui-même s'il en est un (sans regarder dedans : ses dépôts internes
+ * lui appartiennent), sinon ceux de ses sous-dossiers, puis de leurs sous-dossiers (deux niveaux).
+ * `gitlabHosts` : serveurs GitLab reliés, pour reconnaître leurs dépôts.
+ */
+export async function findRepositories(
+  path: string,
+  gitlabHosts: readonly string[] = [],
+): Promise<FolderRepository[]> {
+  const found: { dir: string; path: string }[] = [];
+  if (isRepository(path)) {
+    found.push({ dir: path, path: '' });
+  } else {
+    let visited = 0;
+    for (const first of await subfolders(path)) {
+      if (found.length >= MAX_REPOSITORIES || visited >= MAX_FOLDERS) break;
+      visited++;
+      const dir = join(path, first);
+      if (isRepository(dir)) {
+        found.push({ dir, path: first });
+        continue;
+      }
+      for (const second of await subfolders(dir)) {
+        if (found.length >= MAX_REPOSITORIES || visited >= MAX_FOLDERS) break;
+        visited++;
+        const inner = join(dir, second);
+        if (isRepository(inner)) found.push({ dir: inner, path: `${first}/${second}` });
+      }
+    }
+  }
+  return Promise.all(
+    found.map(async ({ dir, path: relative }) => {
+      const origin = await gitOrigin(dir);
+      return {
+        path: relative,
+        remote: origin
+          ? (parseGitRemote(origin, gitlabHosts) ?? { kind: null, host: '', path: origin, webUrl: null })
+          : null,
+      };
+    }),
+  );
+}
+
+/**
+ * État du dossier d'un projet : aucun, présent ou introuvable, avec ses dépôts Git et leurs dépôts distants.
+ * `gitlabHosts` : serveurs GitLab reliés, pour reconnaître leurs dépôts.
+ */
+export async function projectFolderInfo(
+  path: string | null,
+  gitlabHosts: readonly string[] = [],
+): Promise<ProjectFolderInfo> {
   const git = await gitAvailable();
-  if (!path) return { path: null, status: 'none', repository: false, gitAvailable: git };
+  if (!path) return { path: null, status: 'none', repositories: [], gitAvailable: git };
   const ok = isDirectory(path);
   return {
     path,
     status: ok ? 'ok' : 'missing',
-    repository: ok && existsSync(join(path, '.git')),
+    repositories: ok ? await findRepositories(path, gitlabHosts) : [],
     gitAvailable: git,
   };
 }

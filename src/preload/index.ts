@@ -76,7 +76,8 @@ const api: NucleusApi = {
     createFolder: (id, folderName) => invoke('projects:create-folder', id, folderName),
     chooseFolder: (id) => invoke('projects:choose-folder', id),
     openFolder: (id) => invoke('projects:open-folder', id),
-    gitInit: (id) => invoke('projects:git-init', id),
+    initRepository: (id, request) => invoke('projects:init-repository', id, request),
+    openRemote: (id, repository) => invoke('projects:open-remote', id, repository),
   },
   agents: {
     create: (input) => invoke('agents:create', input),
@@ -102,6 +103,12 @@ const api: NucleusApi = {
   },
   money: {
     get: () => invoke('money:get'),
+  },
+  gitHosts: {
+    list: () => invoke('gitHosts:list'),
+    save: (input) => invoke('gitHosts:save', input),
+    test: (kind) => invoke('gitHosts:test', kind),
+    remove: (kind) => invoke('gitHosts:remove', kind),
   },
   integrations: {
     list: () => invoke('integrations:list'),

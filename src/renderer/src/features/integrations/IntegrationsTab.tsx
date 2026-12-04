@@ -7,6 +7,7 @@ import { useToast } from '../../stores/toast';
 import { Button, Field, controlStyles } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { Section } from '../settings/parts';
+import { GitHostsSection } from './GitHostsSection';
 import settingsStyles from '../settings/Settings.module.css';
 import styles from './Integrations.module.css';
 import { ConnectionStatus, ServiceMark } from './ServiceMark';
@@ -16,7 +17,7 @@ const dateTime = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeSty
 
 const openExternal = (url: string) => window.open(url, '_blank', 'noopener');
 
-/** Réglages › Intégrations : connexions aux services de tickets, en lecture seule. */
+/** Réglages › Intégrations : services de tickets (lecture seule) et hébergement du code (GitHub, GitLab). */
 export function IntegrationsTab() {
   const items = useIntegrations((s) => s.items);
   const load = useIntegrations((s) => s.load);
@@ -39,7 +40,7 @@ export function IntegrationsTab() {
         envoyés qu’au service concerné.
       </p>
 
-      <Section title={`Connexions (${items?.length ?? 0})`}>
+      <Section title={`Tickets · connexions (${items?.length ?? 0})`}>
         {items === null && <p className={styles.empty}>Chargement…</p>}
         {items?.length === 0 && !creating && (
           <p className={styles.empty}>Aucune connexion pour l’instant : ajoutez-en une ci-dessous.</p>
@@ -73,6 +74,8 @@ export function IntegrationsTab() {
           </Button>
         </div>
       )}
+
+      <GitHostsSection />
     </>
   );
 }

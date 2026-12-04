@@ -9,6 +9,7 @@ import {
   type SettingKey,
   type Settings,
 } from '../shared/types';
+import type { GitHost } from '../shared/gitHosting';
 import { CURRENCIES } from '../shared/money';
 import type { Db } from './db/connection';
 import { UserError } from './errors';
@@ -94,6 +95,21 @@ const exchangeRatesSchema = z.object({
   fetchedAt: z.number().int().nonnegative(),
 });
 export type CachedExchangeRates = z.infer<typeof exchangeRatesSchema>;
+/** Compte GitHub ou GitLab relié (un par service) : jeton chiffré par le système, encodé en base64. */
+const gitHostKey = (kind: GitHost) => `internal.git-host.${kind}`;
+const storedGitHostSchema = z.object({
+  baseUrl: z.string().url(),
+  login: z.string().min(1).max(200),
+  displayName: z.string().max(300).nullable(),
+  profileUrl: z.string().url(),
+  secret: z.string().min(1),
+  secretHint: z.string().max(8),
+  status: z.enum(['ok', 'error']),
+  statusMessage: z.string().max(1000).nullable(),
+  checkedAt: z.string(),
+  createdAt: z.string(),
+});
+export type StoredGitHost = z.infer<typeof storedGitHostSchema>;
 
 export interface SettingsStore {
   get<K extends SettingKey>(key: K): Settings[K];
@@ -108,6 +124,9 @@ export interface SettingsStore {
   setProjectsRoot(path: string | null): void;
   getExchangeRates(): CachedExchangeRates | undefined;
   setExchangeRates(rates: CachedExchangeRates): void;
+  getGitHost(kind: GitHost): StoredGitHost | undefined;
+  setGitHost(kind: GitHost, host: StoredGitHost): void;
+  removeGitHost(kind: GitHost): void;
 }
 
 export function createSettingsStore(db: Db): SettingsStore {
@@ -166,6 +185,16 @@ export function createSettingsStore(db: Db): SettingsStore {
     },
     setExchangeRates(rates) {
       upsert.run(EXCHANGE_RATES_KEY, JSON.stringify(exchangeRatesSchema.parse(rates)));
+    },
+    getGitHost(kind) {
+      const parsed = storedGitHostSchema.safeParse(read(gitHostKey(kind)));
+      return parsed.success ? parsed.data : undefined;
+    },
+    setGitHost(kind, host) {
+      upsert.run(gitHostKey(kind), JSON.stringify(storedGitHostSchema.parse(host)));
+    },
+    removeGitHost(kind) {
+      db.prepare('DELETE FROM settings WHERE key = ?').run(gitHostKey(kind));
     },
   };
 }

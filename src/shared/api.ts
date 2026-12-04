@@ -49,6 +49,7 @@ import type {
   TicketSource,
   TicketSync,
 } from './types';
+import type { GitHost, GitHostAccount, GitHostInput, RepositoryRequest } from './gitHosting';
 import type { Money } from './money';
 
 /**
@@ -94,7 +95,8 @@ export interface IpcContract {
   'projects:create-folder': { args: [id: string, folderName: string | null]; result: Project };
   'projects:choose-folder': { args: [id: string]; result: Project | null };
   'projects:open-folder': { args: [id: string]; result: void };
-  'projects:git-init': { args: [id: string]; result: ProjectFolderInfo };
+  'projects:init-repository': { args: [id: string, request: RepositoryRequest]; result: ProjectFolderInfo };
+  'projects:open-remote': { args: [id: string, repository: string]; result: void };
   'agents:create': { args: [input: NewAgent]; result: Agent };
   'agents:update': { args: [id: string, patch: AgentPatch]; result: Agent };
   'agents:configure': { args: [id: string, patch: AgentConfigPatch]; result: Agent };
@@ -113,6 +115,10 @@ export interface IpcContract {
   'usage:export-csv': { args: [filter: UsageFilter]; result: string | null };
   'money:get': { args: []; result: Money };
   'integrations:list': { args: []; result: Integration[] };
+  'gitHosts:list': { args: []; result: GitHostAccount[] };
+  'gitHosts:save': { args: [input: GitHostInput]; result: GitHostAccount };
+  'gitHosts:test': { args: [kind: GitHost]; result: GitHostAccount };
+  'gitHosts:remove': { args: [kind: GitHost]; result: void };
   'integrations:save': { args: [id: string | null, input: IntegrationInput]; result: Integration };
   'integrations:test': { args: [id: string]; result: Integration };
   'integrations:remove': { args: [id: string]; result: void };
@@ -243,7 +249,10 @@ export interface NucleusApi {
     /** Relie un dossier existant choisi dans le sélecteur de Windows ; null si l'utilisateur annule. */
     chooseFolder(id: string): Promise<Project | null>;
     openFolder(id: string): Promise<void>;
-    gitInit(id: string): Promise<ProjectFolderInfo>;
+    /** « Initialiser Git » : dépôt local, ou créé aussi sur le compte GitHub / GitLab relié (origin). */
+    initRepository(id: string, request: RepositoryRequest): Promise<ProjectFolderInfo>;
+    /** Ouvre la page du dépôt distant (origin) dans le navigateur. */
+    openRemote(id: string, repository: string): Promise<void>;
   };
   agents: {
     create(input: NewAgent): Promise<Agent>;
@@ -281,6 +290,14 @@ export interface NucleusApi {
   money: {
     /** Monnaie des montants et taux appliqué ; met à jour les taux de la BCE en arrière-plan si besoin. */
     get(): Promise<Money>;
+  };
+  gitHosts: {
+    /** Comptes GitHub et GitLab reliés (un par service), sans leurs jetons. */
+    list(): Promise<GitHostAccount[]>;
+    /** Vérifie le compte avec le jeton, puis l'enregistre (remplace le compte déjà relié à ce service). */
+    save(input: GitHostInput): Promise<GitHostAccount>;
+    test(kind: GitHost): Promise<GitHostAccount>;
+    remove(kind: GitHost): Promise<void>;
   };
   integrations: {
     /** Connexions aux services de tickets, sans leurs jetons (seulement les quatre derniers caractères). */

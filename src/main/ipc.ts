@@ -24,6 +24,9 @@ import {
 } from '../shared/types';
 import type { AiService } from './ai/service';
 import type { IntegrationService } from './integrations/service';
+import type { GitHostingService } from './git/hosting';
+import { initRepository, remoteWebUrl } from './git/repository';
+import { GIT_HOSTS } from '../shared/gitHosting';
 import type { Db } from './db/connection';
 import { UserError } from './errors';
 import {
@@ -93,7 +96,6 @@ import {
   createProjectFolder,
   ensureDirectory,
   gitAvailable,
-  gitInit,
   isDirectory,
   planProjectFolder,
   projectFolderInfo,
@@ -124,6 +126,8 @@ import {
   usageFilterSchema,
   integrationInputSchema,
   newTicketSourceSchema,
+  gitHostInputSchema,
+  repositoryRequestSchema,
 } from './validation';
 import { buildUsageReport, usageCsv, usageCsvFileName } from './domain/usage';
 import type { MoneyService } from './money';
@@ -143,6 +147,8 @@ export interface IpcDependencies {
   applySetting: (key: SettingKey, value: Settings[SettingKey]) => void;
   ai: AiService;
   integrations: IntegrationService;
+  /** Comptes GitHub et GitLab reliés, création de dépôts distants. */
+  gitHosting: GitHostingService;
   /** Monnaie des montants et taux de change de la BCE. */
   money: MoneyService;
   /** Événement envoyé à l'interface (progression d'une proposition d'agents…). */
@@ -347,7 +353,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     return createProject(db, input, folderPath);
   });
   handle('projects:folder-info', z.tuple([idSchema]), (id) =>
-    projectFolderInfo(getProject(db, id).folderPath),
+    projectFolderInfo(getProject(db, id).folderPath, deps.gitHosting.gitlabHosts()),
   );
   handle('projects:create-folder', z.tuple([idSchema, projectFolderNameSchema.nullable()]), (id, name) => {
     if (name === null) {
@@ -369,11 +375,31 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     if (!isDirectory(path)) throw new UserError(`Le dossier « ${path} » est introuvable.`);
     return openPath(path);
   });
-  handle('projects:git-init', z.tuple([idSchema]), async (id) => {
+  handle('projects:init-repository', z.tuple([idSchema, repositoryRequestSchema]), async (id, request) => {
     const path = folderOf(id);
-    await gitInit(path);
-    return projectFolderInfo(path);
+    await initRepository({
+      path,
+      request,
+      description: getProject(db, id).description,
+      hosting: deps.gitHosting,
+    });
+    return projectFolderInfo(path, deps.gitHosting.gitlabHosts());
   });
+  // `repository` : dépôt du dossier ('' pour le dossier lui-même, « front »…), revérifié avant l'ouverture.
+  handle('projects:open-remote', z.tuple([idSchema, z.string().max(500)]), async (id, repository) => {
+    const gitlab = deps.gitHosting.list().filter((a) => a.kind === 'gitlab');
+    await electronShell.openExternal(
+      await remoteWebUrl(
+        folderOf(id),
+        repository,
+        gitlab.map((a) => a.baseUrl),
+      ),
+    );
+  });
+  handle('gitHosts:list', z.tuple([]), () => deps.gitHosting.list());
+  handle('gitHosts:save', z.tuple([gitHostInputSchema]), (input) => deps.gitHosting.save(input));
+  handle('gitHosts:test', z.tuple([z.enum(GIT_HOSTS)]), (kind) => deps.gitHosting.test(kind));
+  handle('gitHosts:remove', z.tuple([z.enum(GIT_HOSTS)]), (kind) => deps.gitHosting.remove(kind));
   handle('projects:update', z.tuple([idSchema, projectPatchSchema]), (id, patch) =>
     updateProject(db, id, patch),
   );

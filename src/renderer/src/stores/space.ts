@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { RepositoryRequest } from '../../../shared/gitHosting';
 import type {
   Agent,
   AgentConfigPatch,
@@ -44,8 +45,11 @@ interface SpaceState {
   foldAll: () => void;
 
   // Modifications (phase 4) : chaque action enregistre dans la base puis met l'espace à jour.
-  /** `git` : initialise un dépôt Git dans le dossier créé ; un échec est signalé sans annuler le projet. */
-  createProject: (input: NewProject, options?: { git?: boolean }) => Promise<Project | null>;
+  /**
+   * `git` : initialise un dépôt Git dans le dossier créé (local, ou créé aussi sur GitHub / GitLab et relié
+   * comme origin) ; un échec est signalé sans annuler le projet.
+   */
+  createProject: (input: NewProject, options?: { git?: RepositoryRequest | null }) => Promise<Project | null>;
   updateProject: (id: string, patch: ProjectPatch) => Promise<void>;
   /** Remplace un projet par sa version enregistrée (dossier créé ou relié…). */
   replaceProject: (project: Project) => void;
@@ -166,11 +170,11 @@ export const useSpace = create<SpaceState>()((set, get) => {
     createProject: (input, options) =>
       attempt(async () => {
         const project = await api().projects.create(input);
-        // Le dépôt est prêt avant l'ouverture de la fiche, qui montre alors « Dépôt Git ».
+        // Le dépôt est prêt avant l'ouverture de la fiche, qui montre alors sa bulle (GitHub, GitLab ou local).
         let gitError: unknown = null;
         if (options?.git && project.folderPath) {
           await api()
-            .projects.gitInit(project.id)
+            .projects.initRepository(project.id, options.git)
             .catch((e: unknown) => (gitError = e));
         }
         await refresh();

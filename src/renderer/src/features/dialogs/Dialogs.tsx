@@ -11,16 +11,19 @@ import {
   projectFolderNameProblem,
   projectFolderSlug,
 } from '../../../../shared/projectFolder';
+import { repositoryNameFrom, type GitHost, type RepositoryRequest } from '../../../../shared/gitHosting';
 import type { ProjectFolderPlan, ProjectsRootInfo } from '../../../../shared/types';
 import { errorMessage } from '../../lib/errors';
 import { typeLookup } from '../../lib/agentTypes';
 import { swatch, typeSwatch } from '../../lib/colors';
 import { useDialogs, type DialogRequest } from '../../stores/dialogs';
+import { useGitHosts } from '../../stores/gitHosts';
 import { useSpace } from '../../stores/space';
 import { useTheme } from '../../stores/theme';
 import { Button, Field, IconPicker, Swatches, Switch, controlStyles } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { AgentDesignDialog } from '../agents/AgentDesignDialog';
+import { RepositoryFields, repositoryRequestProblem } from '../git/RepositoryFields';
 import styles from './Dialogs.module.css';
 
 /** Affiche la fenêtre de dialogue demandée (une seule à la fois). */
@@ -108,7 +111,7 @@ function ProjectDialog({ close }: { close: () => void }) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || busy || (folder.on && folder.problem)) return;
+    if (!name.trim() || busy || (folder.on && (folder.problem || folder.repositoryProblem))) return;
     setBusy(true);
     const folderName = folder.on ? await folder.finalName() : null;
     const created = await createProject(
@@ -119,7 +122,7 @@ function ProjectDialog({ close }: { close: () => void }) {
         icon,
         folder: folderName === null ? null : { name: folderName },
       },
-      { git: folderName !== null && folder.git },
+      { git: folderName !== null && folder.git ? folder.finalRepository(folderName) : null },
     );
     setBusy(false);
     if (created) close();
@@ -172,7 +175,7 @@ function ProjectDialog({ close }: { close: () => void }) {
         <Button
           type="submit"
           variant="primary"
-          disabled={!name.trim() || busy || (folder.on && !!folder.problem)}
+          disabled={!name.trim() || busy || (folder.on && !!(folder.problem || folder.repositoryProblem))}
         >
           Créer le projet
         </Button>
@@ -185,6 +188,11 @@ function ProjectDialog({ close }: { close: () => void }) {
 function useNewProjectFolder(projectName: string) {
   const [on, setOn] = useState(true);
   const [git, setGit] = useState(false);
+  const accounts = useGitHosts((s) => s.accounts);
+  // null = premier compte relié (sinon local) ; nom null = proposé d'après le nom du dossier.
+  const [repoHost, setRepoHost] = useState<GitHost | 'local' | null>(null);
+  const [repoName, setRepoName] = useState<string | null>(null);
+  const [visibility, setVisibility] = useState<RepositoryRequest['visibility']>('private');
   // null = nom proposé d'après le nom du projet ; sinon, le nom saisi.
   const [typed, setTyped] = useState<string | null>(null);
   const [root, setRoot] = useState<ProjectsRootInfo | null>(null);
@@ -193,6 +201,7 @@ function useNewProjectFolder(projectName: string) {
 
   useEffect(() => {
     void window.nucleus.projects.root().then(setRoot, () => setRoot(null));
+    if (useGitHosts.getState().accounts === null) void useGitHosts.getState().load();
   }, []);
 
   // Chemin prévu et dossier déjà existant : vérifiés par le processus principal, après une pause dans la frappe.
@@ -217,6 +226,12 @@ function useNewProjectFolder(projectName: string) {
   const path = current?.path ?? (root ? root.path.replace(/[\\/]+$/, '') + separator + name : '');
   const problem = (typed !== null ? projectFolderNameProblem(typed) : null) ?? current?.problem ?? null;
   const gitAvailable = root?.gitAvailable ?? false;
+  const linked = accounts ?? [];
+  const host =
+    repoHost === 'local' || linked.some((a) => a.kind === repoHost)
+      ? (repoHost ?? 'local')
+      : (linked[0]?.kind ?? 'local');
+  const repository: RepositoryRequest = { host, name: repoName ?? repositoryNameFrom(name), visibility };
 
   return {
     on,
@@ -224,6 +239,19 @@ function useNewProjectFolder(projectName: string) {
     git: git && gitAvailable,
     setGit,
     gitAvailable,
+    accounts: linked,
+    repository,
+    setRepository: (next: RepositoryRequest) => {
+      setRepoHost(next.host);
+      if (next.name !== repository.name) setRepoName(next.name);
+      setVisibility(next.visibility);
+    },
+    repositoryProblem: git && gitAvailable ? repositoryRequestProblem(repository) : null,
+    /** Dépôt demandé à la création : le nom proposé suit le nom final du dossier. */
+    finalRepository: (folderName: string): RepositoryRequest => ({
+      ...repository,
+      name: repoName ?? repositoryNameFrom(folderName),
+    }),
     name,
     setName: setTyped,
     path,
@@ -266,14 +294,27 @@ function FolderFields({ folder }: { folder: ReturnType<typeof useNewProjectFolde
           <Switch
             label="Initialiser un dépôt Git"
             description={
-              folder.gitAvailable
-                ? 'Lance « git init » dans le dossier : sans commit ni dépôt distant.'
-                : 'Git n’est pas installé sur ce poste.'
+              !folder.gitAvailable
+                ? 'Git n’est pas installé sur ce poste.'
+                : folder.accounts.length
+                  ? 'Sur votre compte GitHub ou GitLab relié, ou local seulement.'
+                  : 'Lance « git init » dans le dossier : sans commit ni dépôt distant.'
             }
             checked={folder.git}
             disabled={!folder.gitAvailable}
             onChange={folder.setGit}
           />
+          {folder.git && folder.accounts.length > 0 && (
+            <div className={styles.repositoryBox}>
+              <RepositoryFields
+                idPrefix="dialog"
+                accounts={folder.accounts}
+                allowLocal
+                value={folder.repository}
+                onChange={folder.setRepository}
+              />
+            </div>
+          )}
         </>
       )}
     </div>

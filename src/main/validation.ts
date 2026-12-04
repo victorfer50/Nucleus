@@ -10,6 +10,12 @@ import {
   PROJECT_ICONS,
   TOOL_KEYS,
 } from '../shared/catalog';
+import {
+  GIT_HOSTS,
+  REPOSITORY_NAME_MAX,
+  type GitHostInput,
+  type RepositoryRequest,
+} from '../shared/gitHosting';
 import type {
   AgentConfigPatch,
   AgentDesignRequest,
@@ -204,6 +210,18 @@ export const integrationInputSchema: z.ZodType<IntegrationInput> = z.strictObjec
       key: z.string().max(2000, 'Cette clé est trop longue.').optional(),
     })
     .optional(),
+});
+
+export const gitHostInputSchema: z.ZodType<GitHostInput> = z.strictObject({
+  kind: z.enum(GIT_HOSTS),
+  baseUrl: z.string().max(500, 'Cette adresse est trop longue.'),
+  token: z.string().max(2000, 'Ce jeton est trop long.'),
+});
+
+export const repositoryRequestSchema: z.ZodType<RepositoryRequest> = z.strictObject({
+  host: z.enum(['local', ...GIT_HOSTS]),
+  name: z.string().max(REPOSITORY_NAME_MAX, 'Ce nom de dépôt est trop long.'),
+  visibility: z.enum(['private', 'public']),
 });
 
 export const newTicketSourceSchema: z.ZodType<NewTicketSource> = z.strictObject({

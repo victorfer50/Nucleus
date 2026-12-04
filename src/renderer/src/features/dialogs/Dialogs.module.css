@@ -220,3 +220,11 @@
   color: var(--text-3);
   overflow-wrap: anywhere;
 }
+
+.repositoryBox {
+  margin: 2px 0 6px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}

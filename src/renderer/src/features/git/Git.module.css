@@ -1,0 +1,28 @@
+/* Choix du dépôt Git (fiche du projet, création d'un projet) */
+.fields {
+  display: flex;
+  flex-direction: column;
+}
+
+.fields > div {
+  margin-bottom: 10px;
+}
+
+.note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.note b {
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.warning {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--warning-text);
+}

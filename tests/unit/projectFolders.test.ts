@@ -169,14 +169,14 @@ describe('état du dossier et Git', () => {
     expect(await projectFolderInfo(null)).toEqual({
       path: null,
       status: 'none',
-      repository: false,
+      repositories: [],
       gitAvailable: hasGit,
     });
     expect(await projectFolderInfo(join(dir, 'disparu'))).toMatchObject({
       status: 'missing',
-      repository: false,
+      repositories: [],
     });
-    expect(await projectFolderInfo(dir)).toMatchObject({ path: dir, status: 'ok', repository: false });
+    expect(await projectFolderInfo(dir)).toMatchObject({ path: dir, status: 'ok', repositories: [] });
   });
 
   it.runIf(hasGit)('initialise un dépôt Git (sans commit)', async () => {
@@ -185,7 +185,7 @@ describe('état du dossier et Git', () => {
     expect(existsSync(join(path, '.git'))).toBe(true);
     expect(await projectFolderInfo(path)).toMatchObject({
       status: 'ok',
-      repository: true,
+      repositories: [{ path: '', remote: null }],
       gitAvailable: true,
     });
   });

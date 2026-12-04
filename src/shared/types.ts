@@ -1,6 +1,7 @@
 // Types partagés entre le processus principal, le preload et l'interface.
 // Ce dossier ne doit dépendre ni de Node ni du DOM.
 import type { AgentTypeIcon, ColorKey, Effort, PermissionMode, ProjectIcon, ToolKey } from './catalog';
+import type { GitRemote } from './gitHosting';
 import type { Currency, Money } from './money';
 
 export const THEMES = ['dark', 'light'] as const;
@@ -294,12 +295,23 @@ export interface ProjectFolderPlan {
   problem: string | null;
 }
 
+/** Dépôt Git trouvé dans le dossier d'un projet : le dossier lui-même, ou l'un de ses sous-dossiers. */
+export interface FolderRepository {
+  /** Chemin depuis le dossier du projet, avec « / » : '' pour le dossier lui-même, « front », « apps/back ». */
+  path: string;
+  /** Dépôt distant `origin` ; null pour un dépôt local seulement. */
+  remote: GitRemote | null;
+}
+
 /** Dossier d'un projet : aucun, présent ou introuvable (déplacé, supprimé, autre poste). */
 export interface ProjectFolderInfo {
   path: string | null;
   status: 'none' | 'ok' | 'missing';
-  /** Le dossier contient un dépôt Git. */
-  repository: boolean;
+  /**
+   * Dépôts Git du dossier : le dossier lui-même s'il en est un (sans regarder dedans), sinon ceux de ses
+   * sous-dossiers, sur deux niveaux (projet client : front, back, documentation…). Vide s'il n'y en a pas.
+   */
+  repositories: FolderRepository[];
   gitAvailable: boolean;
 }
 
